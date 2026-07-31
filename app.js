@@ -1,0 +1,627 @@
+/* ═══════════════════════════════════════════════════
+   Log Collector — App Logic
+   ═══════════════════════════════════════════════════ */
+
+document.addEventListener('DOMContentLoaded', () => {
+
+    // ── DOM refs ────────────────────────────────────
+    const $  = (id) => document.getElementById(id);
+    const $$ = (sel) => document.querySelectorAll(sel);
+
+    const filenameInput   = $('log-filename');
+    const appTitle        = $('app-title');
+    const prereqContent   = $('prereq-content');
+    const cmdClear        = $('cmd-clear');
+    const cmdStart        = $('cmd-start');
+    const stepClearDesc   = $('step-clear-desc');
+    const btnClearText    = $('btn-clear-text');
+    const btnClear        = $('btn-clear');
+    const btnStart        = $('btn-start');
+    const btnStop         = $('btn-stop');
+    const btnDownloadSh   = $('btn-download-sh');
+    const btnCopyLog      = $('btn-copy-log');
+    const btnClearTerm    = $('btn-clear-terminal');
+    const btnLiteMode     = $('btn-lite-mode');
+    const stepClear       = $('step-clear');
+    const stepStart       = $('step-start');
+    const stepStop        = $('step-stop');
+    const recordingBar    = $('recording-bar');
+    const terminalOutput  = $('terminal-output');
+    const searchInput     = $('log-search');
+    const searchClear     = $('btn-search-clear');
+    const lineCount       = $('line-count');
+    const matchCount      = $('match-count');
+    const statusDot       = $('status-dot');
+    const statusLabel     = $('status-label');
+    const btnScreenshot   = $('btn-screenshot');
+    const btnRecordStart  = $('btn-record-start');
+    const btnRecordStop   = $('btn-record-stop');
+    const btnCrash        = $('btn-crash');
+    const advancedBadge   = $('advanced-badge');
+
+    // ── State ────────────────────────────────────────
+    let isRecording  = false;
+    let logBuffer    = [];
+    let eventSource  = null;
+    let currentOS    = 'android';
+    let searchTerm   = '';
+    let scrollTimer  = null;
+    let totalLines   = 1; // starts with the "Ready." line
+
+    // ── Utility: escape HTML to prevent XSS ─────────
+    function escapeHtml(str) {
+        return str
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;');
+    }
+
+    // ── Utility: clean filename ──────────────────────
+    function getCleanFilename() {
+        let name = filenameInput.value.trim();
+        if (!name) name = 'bug_log';
+        // Match server-side sanitisation
+        name = name.replace(/[^a-zA-Z0-9_\-]/g, '_').replace(/_+/g, '_').replace(/^_|_$/g, '');
+        if (!name) name = 'bug_log';
+        if (name.length > 64) name = name.slice(0, 64);
+        return name.endsWith('.txt') ? name : `${name}.txt`;
+    }
+
+    // ── Toast system ─────────────────────────────────
+    const toastContainer = $('toast-container');
+    const TOAST_ICONS = {
+        success: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>',
+        error:   '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>',
+        info:    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>',
+        warn:    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>',
+    };
+
+    function showToast(message, type = 'info', duration = 2500) {
+        const el = document.createElement('div');
+        el.className = `toast ${type}`;
+        el.innerHTML = `${TOAST_ICONS[type] || ''}<div class="toast-content">${escapeHtml(message)}</div>`;
+        toastContainer.appendChild(el);
+        setTimeout(() => {
+            el.classList.add('toast-exit');
+            setTimeout(() => el.remove(), 320);
+        }, duration);
+    }
+
+    // ── Status indicator ─────────────────────────────
+    function setStatus(state, label) {
+        statusDot.className = `status-dot ${state}`;
+        statusLabel.textContent = label;
+    }
+
+    // ── Step state helpers ───────────────────────────
+    function setStepActive(card)   { card.classList.remove('step-disabled', 'step-done'); card.classList.add('step-active'); }
+    function setStepDone(card)     { card.classList.remove('step-active', 'step-disabled'); card.classList.add('step-done'); }
+    function setStepDisabled(card) { card.classList.remove('step-active', 'step-done'); card.classList.add('step-disabled'); }
+    function setStepIdle(card)     { card.classList.remove('step-active', 'step-done', 'step-disabled'); }
+
+    // ── Filename update ──────────────────────────────
+    filenameInput.addEventListener('input', () => {
+        const name = getCleanFilename();
+        document.querySelectorAll('.display-filename').forEach(el => el.textContent = name);
+        // Reflect the sanitised name live in cmdStart
+        updateCmdStart(name);
+    });
+
+    function updateCmdStart(name) {
+        if (currentOS === 'ios') {
+            cmdStart.innerHTML = `idevicesyslog &gt; <span class="display-filename">${escapeHtml(name)}</span>`;
+        } else {
+            cmdStart.innerHTML = `adb logcat -v threadtime &gt; <span class="display-filename">${escapeHtml(name)}</span>`;
+        }
+    }
+
+
+    // ── OS Toggle ────────────────────────────────────
+    document.querySelectorAll('input[name="os-toggle"]').forEach(radio => {
+        radio.addEventListener('change', (e) => {
+            currentOS = e.target.value;
+            document.documentElement.dataset.os = currentOS;
+            
+            const name = getCleanFilename();
+
+            if (currentOS === 'ios') {
+                if (appTitle) appTitle.textContent = 'iOS Log Collector';
+                if (prereqContent) prereqContent.innerHTML = '<strong>Requirement:</strong> Install libimobiledevice for iOS support: <code class="inline-code">sudo apt-get install libimobiledevice-utils</code>';
+                if (cmdClear) cmdClear.textContent = 'Not required for iOS';
+                if (stepClearDesc) stepClearDesc.textContent = 'iOS streams live logs and does not require manual clearing.';
+                if (btnClearText) btnClearText.textContent  = 'Not needed';
+                if (btnClear) btnClear.disabled = true;
+                if (stepClear) setStepDisabled(stepClear);
+
+                updateCmdStart(name);
+
+                // Hide Android-only tools
+                if (btnRecordStart) btnRecordStart.classList.add('hidden');
+                if (btnRecordStop) btnRecordStop.classList.add('hidden');
+                if (btnCrash) btnCrash.classList.add('hidden');
+                if (advancedBadge) advancedBadge.textContent = 'iOS: screenshot only';
+            } else {
+                if (appTitle) appTitle.textContent = 'Android Log Collector';
+                if (prereqContent) prereqContent.innerHTML = '<strong>Requirement:</strong> ADB is bundled — no install needed. For iOS, run: <code class="inline-code">sudo apt-get install libimobiledevice-utils</code>';
+                if (cmdClear) cmdClear.textContent = 'adb logcat -c';
+                if (stepClearDesc) stepClearDesc.textContent = 'Wipe previous device logs to ensure a clean capture.';
+                if (btnClearText) btnClearText.textContent  = 'Clear Logs';
+                if (btnClear) btnClear.disabled = false;
+                if (stepClear) setStepIdle(stepClear);
+
+                updateCmdStart(name);
+
+                // Show Android-only tools
+                if (btnRecordStart) btnRecordStart.classList.remove('hidden');
+                if (btnCrash) btnCrash.classList.remove('hidden');
+                if (advancedBadge) advancedBadge.textContent = 'Android Only';
+            }
+        });
+    });
+
+
+    // ── Terminal helpers ─────────────────────────────
+    function updateLineCount() {
+        const n = terminalOutput.children.length;
+        lineCount.textContent = `${n} line${n !== 1 ? 's' : ''}`;
+    }
+
+    function logToTerminal(message, type = 'sys') {
+        const safe = escapeHtml(message);
+        const div = document.createElement('div');
+        div.className = `log-line`;
+        
+        let innerContent = safe;
+        if (searchTerm && safe.toLowerCase().includes(searchTerm)) {
+            const regex = new RegExp(`(${searchTerm.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})`, 'gi');
+            innerContent = safe.replace(regex, '<mark>$1</mark>');
+        }
+        
+        div.innerHTML = `<span class="${type}">${innerContent}</span>`;
+        terminalOutput.appendChild(div);
+
+        // Keep DOM lean: max 800 lines
+        while (terminalOutput.children.length > 800) {
+            terminalOutput.removeChild(terminalOutput.firstChild);
+        }
+
+        updateLineCount();
+
+        // Debounced auto-scroll
+        if (!scrollTimer) {
+            scrollTimer = requestAnimationFrame(() => {
+                terminalOutput.scrollTop = terminalOutput.scrollHeight;
+                scrollTimer = null;
+            });
+        }
+
+        if (type !== 'sys') logBuffer.push(message);
+    }
+
+    // ── Log level colorizer (handles Android V/D/I/W/E/F) ──
+    function parseLogLine(line) {
+        // Android logcat threadtime format: "MM-DD HH:MM:SS PID TID LEVEL TAG: msg"
+        const lvlMatch = line.match(/^\d{2}-\d{2}\s+\d{2}:\d{2}:\d{2}\.\d+\s+\d+\s+\d+\s+([VDIWEF])\s/);
+        if (lvlMatch) {
+            const lvl = lvlMatch[1];
+            if (lvl === 'E' || lvl === 'F') return lvl === 'F' ? 'fatal' : 'error';
+            if (lvl === 'W') return 'warn';
+            if (lvl === 'I') return 'info';
+            if (lvl === 'D') return 'debug';
+            if (lvl === 'V') return 'verbose';
+        }
+        // Fallbacks for iOS / generic patterns
+        if (line.includes(' E ') || line.toLowerCase().includes('error') || line.toLowerCase().includes('fatal')) return 'error';
+        if (line.includes(' W ') || line.toLowerCase().includes('warn')) return 'warn';
+        if (line.includes(' D ')) return 'debug';
+        return 'info';
+    }
+
+    // ── Live search ──────────────────────────────────
+    searchInput.addEventListener('input', (e) => {
+        searchTerm = escapeHtml(e.target.value.toLowerCase().trim());
+        searchClear.classList.toggle('hidden', !e.target.value);
+
+        let hits = 0;
+        for (const div of terminalOutput.children) {
+            // Re-render each line with/without highlight
+            const typeSpan = div.querySelector('span');
+            const raw = typeSpan ? typeSpan.textContent : div.textContent;
+            
+            let innerContent = escapeHtml(raw);
+            if (searchTerm && raw.toLowerCase().includes(searchTerm)) {
+                const regex = new RegExp(`(${searchTerm.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})`, 'gi');
+                innerContent = innerContent.replace(regex, '<mark>$1</mark>');
+                hits++;
+            }
+            
+            if (typeSpan) {
+                typeSpan.innerHTML = innerContent;
+            } else {
+                div.innerHTML = innerContent;
+            }
+        }
+
+        if (searchTerm) {
+            matchCount.textContent = `${hits} match${hits !== 1 ? 'es' : ''}`;
+            matchCount.classList.remove('hidden');
+        } else {
+            matchCount.classList.add('hidden');
+        }
+    });
+
+    searchClear.addEventListener('click', () => {
+        searchInput.value = '';
+        searchInput.dispatchEvent(new Event('input'));
+        searchInput.focus();
+    });
+
+    // ── Clear terminal button ────────────────────────
+    btnClearTerm.addEventListener('click', () => {
+        terminalOutput.innerHTML = '';
+        logBuffer = [];
+        updateLineCount();
+        logToTerminal('Terminal cleared.', 'sys');
+    });
+
+    // ── Copy log ─────────────────────────────────────
+    btnCopyLog.addEventListener('click', () => {
+        if (!logBuffer.length) { showToast('Nothing to copy yet.', 'warn'); return; }
+        navigator.clipboard.writeText(logBuffer.join('\n')).then(() => {
+            showToast('Logs copied to clipboard!', 'success');
+        }).catch(() => {
+            showToast('Clipboard access denied by browser.', 'error');
+        });
+    });
+
+    // ── Download .sh script ──────────────────────────
+    btnDownloadSh.addEventListener('click', () => {
+        const filename = getCleanFilename();
+        let script = '';
+        if (currentOS === 'ios') {
+            script = `#!/usr/bin/env bash
+echo "=== iOS Log Collector ==="
+if ! command -v idevicesyslog &>/dev/null; then
+    echo "libimobiledevice not installed. Run: sudo apt-get install libimobiledevice-utils"
+    exit 1
+fi
+echo "Recording to ${filename}... Press Ctrl+C when done."
+idevicesyslog > "${filename}"
+echo "Saved to ${filename}"
+`;
+        } else {
+            script = `#!/usr/bin/env bash
+echo "=== Android Log Collector ==="
+if ! command -v adb &>/dev/null; then
+    echo "ADB not installed. Run: sudo apt-get install adb"
+    exit 1
+fi
+echo "Clearing old logs..."
+adb logcat -c
+echo "Recording to ${filename}... Press Ctrl+C when done."
+adb logcat -v threadtime > "${filename}"
+echo "Saved to ${filename}"
+`;
+        }
+        const blob = new Blob([script], { type: 'text/x-sh' });
+        const url  = URL.createObjectURL(blob);
+        const a    = document.createElement('a');
+        a.href     = url;
+        a.download = 'collect_logs.sh';
+        a.click();
+        URL.revokeObjectURL(url);
+        showToast('Shell script downloaded!', 'success');
+    });
+
+    // ── Clear logs API ───────────────────────────────
+    btnClear.addEventListener('click', async () => {
+        if (currentOS === 'ios') return;
+        btnClear.disabled = true;
+        setStepActive(stepClear);
+        logToTerminal('> adb logcat -c', 'sys');
+
+        try {
+            const res  = await fetch('/api/clear', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ os: currentOS }) });
+            const data = await res.json();
+
+            if (data.status === 'success') {
+                setStepDone(stepClear);
+                logToTerminal('Device log buffer cleared successfully.', 'success');
+                showToast('Old logs cleared — ready to record!', 'success');
+            } else {
+                setStepIdle(stepClear);
+                logToTerminal(`Clear Error: ${data.message}`, 'error');
+                showToast(`Clear failed: ${data.message}`, 'error');
+            }
+        } catch (e) {
+            setStepIdle(stepClear);
+            logToTerminal(`Server error: ${e.message}`, 'error');
+            showToast('Cannot reach server. Is it running?', 'error');
+        } finally {
+            btnClear.disabled = false;
+        }
+    });
+
+    // ── Start logging API ────────────────────────────
+    btnStart.addEventListener('click', async () => {
+        const filename = getCleanFilename();
+
+        btnStart.disabled = true;
+        btnClear.disabled = true;
+        btnStop.disabled  = false;
+        setStepActive(stepStart);
+        setStepDisabled(stepClear);
+
+        const appFilter = document.getElementById('app-filter').value.trim();
+
+        if (currentOS === 'ios') {
+            logToTerminal(`> idevicesyslog > ${filename}`, 'sys');
+        } else {
+            const filterText = appFilter ? ` | filter: ${appFilter}` : '';
+            logToTerminal(`> adb logcat -v threadtime${filterText} > ${filename}`, 'sys');
+        }
+
+        try {
+            const res  = await fetch('/api/start', { 
+                method: 'POST', 
+                headers: {'Content-Type':'application/json'}, 
+                body: JSON.stringify({ filename, os: currentOS, app_filter: appFilter }) 
+            });
+            const data = await res.json();
+
+            if (data.status === 'success') {
+                isRecording = true;
+                setStepDone(stepStart);
+                setStepActive(stepStop);
+                recordingBar.classList.remove('hidden');
+                setStatus('recording', 'Recording');
+
+                showToast('Recording started — reproduce your bug now!', 'info', 5000);
+
+                // Start SSE stream
+                if (eventSource) eventSource.close();
+                eventSource = new EventSource('/api/stream');
+                eventSource.onmessage = (event) => {
+                    if (event.data && !event.data.startsWith('[SYS]')) {
+                        logToTerminal(event.data, parseLogLine(event.data));
+                    } else if (event.data && event.data.startsWith('[SYS]')) {
+                        logToTerminal(event.data.slice(6), 'sys');
+                    }
+                };
+                eventSource.onerror = () => {
+                    // SSE connection drop usually means the stream ended normally
+                    if (isRecording) {
+                        logToTerminal('[Stream disconnected]', 'sys');
+                    }
+                };
+            } else {
+                logToTerminal(`Start Error: ${data.message}`, 'error');
+                showToast(`Failed to start: ${data.message}`, 'error');
+                resetUI();
+            }
+        } catch (e) {
+            logToTerminal(`Server error: ${e.message}`, 'error');
+            showToast('Cannot reach server. Is it running?', 'error');
+            resetUI();
+        }
+    });
+
+    // ── Stop logging ─────────────────────────────────
+    async function stopLogging(forceUIReset = false) {
+        if (!isRecording && !forceUIReset) return;
+
+        const filename = getCleanFilename();
+        isRecording = false;
+
+        if (eventSource) { eventSource.close(); eventSource = null; }
+
+        resetUI();
+        logToTerminal('^C', 'sys');
+
+        if (!forceUIReset) {
+            try {
+                await fetch('/api/stop', { method: 'POST' });
+                setStepDone(stepStop);
+                setStatus('success', 'Saved');
+                logToTerminal(`Log saved to ~/Downloads/${filename}`, 'success');
+                showToast(`Saved to Downloads/${filename}`, 'success', 5000);
+
+                // Auto-reset status after a few seconds
+                setTimeout(() => setStatus('idle', 'Idle'), 4000);
+            } catch (e) {
+                logToTerminal(`Error stopping: ${e.message}`, 'error');
+                showToast(`Stop failed: ${e.message}`, 'error');
+            }
+        }
+    }
+
+    function resetUI() {
+        btnStart.disabled = false;
+        btnStop.disabled  = true;
+        if (currentOS !== 'ios') btnClear.disabled = false;
+        recordingBar.classList.add('hidden');
+        setStepIdle(stepStart);
+        setStepIdle(stepStop);
+        if (currentOS !== 'ios') setStepIdle(stepClear);
+        setStatus('idle', 'Idle');
+    }
+
+    btnStop.addEventListener('click', () => stopLogging());
+
+    // Ctrl+C shortcut
+    document.addEventListener('keydown', (e) => {
+        if (e.ctrlKey && (e.key === 'c' || e.key === 'C') && isRecording) {
+            e.preventDefault();
+            stopLogging();
+        }
+    });
+
+    // ── Advanced: Screenshot ─────────────────────────
+    btnScreenshot.addEventListener('click', async () => {
+        btnScreenshot.disabled = true;
+        logToTerminal(`> ${currentOS === 'ios' ? 'idevicescreenshot' : 'adb exec-out screencap -p'} screenshot.png`, 'sys');
+        try {
+            const filename = getCleanFilename();
+            const res  = await fetch('/api/screenshot', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ filename, os: currentOS }) });
+            const data = await res.json();
+            if (data.status === 'success') {
+                logToTerminal(data.message, 'success');
+                showToast(data.message, 'success');
+            } else {
+                logToTerminal(`Screenshot Error: ${data.message}`, 'error');
+                showToast(`Screenshot failed: ${data.message}`, 'error');
+            }
+        } catch(e) {
+            logToTerminal(`Error: ${e.message}`, 'error');
+            showToast('Server error during screenshot.', 'error');
+        } finally {
+            btnScreenshot.disabled = false;
+        }
+    });
+
+    // ── Advanced: Screen Record ──────────────────────
+    btnRecordStart.addEventListener('click', async () => {
+        btnRecordStart.disabled = true;
+        logToTerminal('> adb shell screenrecord /sdcard/bug_record.mp4', 'sys');
+        try {
+            const filename = getCleanFilename();
+            const res  = await fetch('/api/record/start', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ filename, os: currentOS }) });
+            const data = await res.json();
+            if (data.status === 'success') {
+                logToTerminal('Screen recording started on device.', 'sys');
+                showToast('Screen recording — tap Stop when done.', 'info');
+                btnRecordStart.classList.add('hidden');
+                btnRecordStop.classList.remove('hidden');
+                btnRecordStop.disabled = false;
+            } else {
+                logToTerminal(`Record Error: ${data.message}`, 'error');
+                showToast(`Record failed: ${data.message}`, 'error');
+                btnRecordStart.disabled = false;
+            }
+        } catch(e) {
+            logToTerminal(`Error: ${e.message}`, 'error');
+            showToast('Server error starting recording.', 'error');
+            btnRecordStart.disabled = false;
+        }
+    });
+
+    btnRecordStop.addEventListener('click', async () => {
+        btnRecordStop.disabled = true;
+        logToTerminal('Stopping screen record and pulling video...', 'sys');
+        try {
+            const filename = getCleanFilename();
+            const res  = await fetch('/api/record/stop', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ filename, os: currentOS }) });
+            const data = await res.json();
+            if (data.status === 'success') {
+                logToTerminal(data.message, 'success');
+                showToast(data.message, 'success');
+            } else {
+                logToTerminal(`Record Stop Error: ${data.message}`, 'error');
+                showToast(`Stop failed: ${data.message}`, 'error');
+            }
+        } catch(e) {
+            logToTerminal(`Error: ${e.message}`, 'error');
+            showToast('Server error stopping recording.', 'error');
+        } finally {
+            btnRecordStop.classList.add('hidden');
+            btnRecordStart.classList.remove('hidden');
+            btnRecordStart.disabled = false;
+        }
+    });
+
+    // ── Advanced: Crash log ──────────────────────────
+    btnCrash.addEventListener('click', async () => {
+        btnCrash.disabled = true;
+        logToTerminal('> adb logcat -b crash -d', 'sys');
+        try {
+            const filename = getCleanFilename();
+            const res  = await fetch('/api/crash', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ filename, os: currentOS }) });
+            const data = await res.json();
+            if (data.status === 'success') {
+                logToTerminal(data.message, 'success');
+                showToast(data.message, 'success');
+            } else {
+                logToTerminal(`Crash Error: ${data.message}`, 'error');
+                showToast(`Crash dump failed: ${data.message}`, 'error');
+            }
+        } catch(e) {
+            logToTerminal(`Error: ${e.message}`, 'error');
+            showToast('Server error.', 'error');
+        } finally {
+            btnCrash.disabled = false;
+        }
+    });
+
+    // ── Advanced: Wireless Connect Modal ─────────────
+    const btnWireless = document.getElementById('btn-wireless');
+    const modalWireless = document.getElementById('wireless-modal');
+    const btnWirelessCancel = document.getElementById('btn-wireless-cancel');
+    const btnWirelessConnect = document.getElementById('btn-wireless-connect');
+    const inputWirelessIp = document.getElementById('wireless-ip');
+
+    if (btnWireless && modalWireless) {
+        btnWireless.addEventListener('click', () => {
+            modalWireless.classList.remove('hidden');
+            inputWirelessIp.focus();
+        });
+
+        const closeWirelessModal = () => {
+            modalWireless.classList.add('hidden');
+        };
+
+        btnWirelessCancel.addEventListener('click', closeWirelessModal);
+
+        btnWirelessConnect.addEventListener('click', async () => {
+            const ip = inputWirelessIp.value.trim();
+            if (!ip || ip === '192.168.') return;
+            
+            closeWirelessModal();
+            btnWireless.disabled = true;
+            logToTerminal(`> adb connect ${ip}`, 'sys');
+            try {
+                const res  = await fetch('/api/connect_wireless', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ ip }) });
+                const data = await res.json();
+                if (data.status === 'success') {
+                    logToTerminal(data.message, 'success');
+                    showToast(data.message, 'success');
+                } else {
+                    logToTerminal(`Connect Error: ${data.message}`, 'error');
+                    showToast(`Connection failed: ${data.message}`, 'error');
+                }
+            } catch(e) {
+                logToTerminal(`Error: ${e.message}`, 'error');
+                showToast('Server error.', 'error');
+            } finally {
+                btnWireless.disabled = false;
+            }
+        });
+
+        const btnWirelessDisconnect = document.getElementById('btn-wireless-disconnect');
+        if (btnWirelessDisconnect) {
+            btnWirelessDisconnect.addEventListener('click', async () => {
+                closeWirelessModal();
+                btnWireless.disabled = true;
+                logToTerminal(`> adb disconnect`, 'sys');
+                try {
+                    const res  = await fetch('/api/disconnect_wireless', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({}) });
+                    const data = await res.json();
+                    if (data.status === 'success') {
+                        logToTerminal(data.message, 'success');
+                        showToast('Disconnected all wireless devices', 'success');
+                    } else {
+                        logToTerminal(`Disconnect Error: ${data.message}`, 'error');
+                        showToast(`Disconnect failed: ${data.message}`, 'error');
+                    }
+                } catch(e) {
+                    logToTerminal(`Error: ${e.message}`, 'error');
+                    showToast('Server error.', 'error');
+                } finally {
+                    btnWireless.disabled = false;
+                }
+            });
+        }
+    }
+
+}); // end DOMContentLoaded

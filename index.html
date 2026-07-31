@@ -1,0 +1,268 @@
+<!DOCTYPE html>
+<html lang="en" data-os="android">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="description" content="Multi-OS Device Log Collector — capture Android and iOS device logs with one click.">
+    <title>Log Collector</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <div class="noise-overlay" aria-hidden="true"></div>
+    <div class="container">
+
+        <!-- ── Header ──────────────────────────────────── -->
+        <header class="app-header">
+            <div class="header-left">
+                <div class="header-logo">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="2" width="14" height="20" rx="2" ry="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg>
+                </div>
+                <div>
+                    <h1 id="app-title">Android Log Collector</h1>
+                    <div class="subtitle">Multi-OS device logging</div>
+                </div>
+            </div>
+
+            <div class="header-right">
+                <!-- OS Toggle -->
+                <div class="os-toggle" role="radiogroup">
+                    <input type="radio" id="os-android" name="os-toggle" value="android" checked>
+                    <label for="os-android">Android</label>
+                    <input type="radio" id="os-ios" name="os-toggle" value="ios">
+                    <label for="os-ios">iOS</label>
+                    <div class="os-toggle-slider"></div>
+                </div>
+            </div>
+        </header>
+
+        <!-- ── Prerequisite Notice ──────────────────────── -->
+        <div class="info-box" id="prereq-box" role="note">
+            <svg class="info-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/>
+            </svg>
+            <p id="prereq-content">
+                <strong>Requirement:</strong> ADB is bundled — no install needed for Android.
+                For iOS, run: <code class="inline-code">sudo apt-get install libimobiledevice-utils</code>
+            </p>
+        </div>
+
+        <!-- ── Configuration ────────────────────────────── -->
+        <section class="card glass" id="section-config">
+            <div class="glass-bg"></div>
+            <div class="card-header">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14M4.93 4.93a10 10 0 0 0 0 14.14"/></svg>
+                <h2>1. Configuration</h2>
+            </div>
+
+            <div class="card-body">
+                <div class="form-group">
+                    <label for="log-filename">Log File Name</label>
+                    <div class="input-wrapper">
+                        <input type="text" id="log-filename" placeholder="e.g., login_bug" value="android_bug_log" autocomplete="off" spellcheck="false">
+                        <span class="extension">.txt</span>
+                    </div>
+                    <p class="help-text">Only letters, numbers, hyphens and underscores. Saved to collected_data directory.</p>
+                </div>
+
+                <div class="form-group" id="target-app-group">
+                    <label for="app-filter">Target App (Optional)</label>
+                    <div class="input-wrapper">
+                        <input type="text" id="app-filter" placeholder="e.g., com.example.myapp" autocomplete="off" spellcheck="false" style="border-radius: 6px;">
+                    </div>
+                    <p class="help-text">Filters logs to only show entries matching this package name.</p>
+                </div>
+            </div>
+        </section>
+
+        <!-- ── Workflow ──────────────────────────────────── -->
+        <section class="card glass" id="section-workflow">
+            <div class="glass-bg"></div>
+            <div class="card-header">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+                <h2>2. Action Steps</h2>
+            </div>
+            
+            <div class="card-body">
+                <div class="steps-grid">
+                    <!-- Step 1 -->
+                    <div class="step-card glass" id="step-clear">
+                        <div class="glass-bg"></div>
+                        <div class="step-header">
+                            <span class="step-number">1</span>
+                            <h3 id="step-clear-title">Clear Old Logs</h3>
+                        </div>
+                        <p id="step-clear-desc">Wipe previous device logs to ensure a clean capture.</p>
+                        <code class="block-code" id="cmd-clear">adb logcat -c</code>
+                        <button class="btn btn-outline" id="btn-clear" aria-label="Clear device logs">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+                            <span id="btn-clear-text">Clear Logs</span>
+                        </button>
+                    </div>
+
+                    <!-- Step 2 -->
+                    <div class="step-card glass" id="step-start">
+                        <div class="glass-bg"></div>
+                        <div class="step-header">
+                            <span class="step-number">2</span>
+                            <h3>Start Recording</h3>
+                        </div>
+                        <p>Begin capturing logs, then reproduce your bug on the device.</p>
+                        <code class="block-code" id="cmd-start">adb logcat -v threadtime &gt; <span class="display-filename">android_bug_log.txt</span></code>
+                        <button class="btn btn-primary" id="btn-start" aria-label="Start log recording">
+                            <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+                            Start Recording
+                        </button>
+                    </div>
+
+                    <!-- Step 3 -->
+                    <div class="step-card step-disabled glass" id="step-stop">
+                        <div class="glass-bg"></div>
+                        <div class="step-header">
+                            <span class="step-number">3</span>
+                            <h3>Stop &amp; Save</h3>
+                        </div>
+                        <p>Once the bug is reproduced, stop the capture and save the file.</p>
+                        <code class="block-code">Ctrl + C / Stop button</code>
+                        <button class="btn btn-danger" id="btn-stop" disabled aria-label="Stop log recording">
+                            <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/></svg>
+                            Stop Recording
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Recording bar -->
+                <div class="recording-bar hidden" id="recording-bar" role="status" aria-live="polite">
+                    <span class="pulse-dot" aria-hidden="true"></span>
+                    <span id="recording-bar-text">Recording active — reproduce your bug now, then click Stop.</span>
+                </div>
+            </div>
+        </section>
+
+        <!-- ── Advanced Tools ──────────────────────────── -->
+        <section class="card glass" id="section-advanced">
+            <div class="glass-bg"></div>
+            <div class="card-header">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>
+                <h2>3. Advanced Tools</h2>
+                <span class="badge" id="advanced-badge">Android Only</span>
+            </div>
+            
+            <div class="card-body">
+                <div class="advanced-grid" id="advanced-grid">
+                    <button class="tool-card glass" id="btn-screenshot" aria-label="Take device screenshot">
+                        <div class="glass-bg"></div>
+                        <div class="tool-icon">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
+                        </div>
+                        <span class="tool-label">Screenshot</span>
+                        <span class="tool-desc">Capture current screen</span>
+                    </button>
+                    <button class="tool-card glass" id="btn-record-start" aria-label="Start screen recording">
+                        <div class="glass-bg"></div>
+                        <div class="tool-icon">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2" ry="2"/></svg>
+                        </div>
+                        <span class="tool-label">Screen Record</span>
+                        <span class="tool-desc">Record device video</span>
+                    </button>
+                    <button class="tool-card tool-card-danger glass hidden" id="btn-record-stop" aria-label="Stop screen recording">
+                        <div class="glass-bg"></div>
+                        <div class="tool-icon">
+                            <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/></svg>
+                        </div>
+                        <span class="tool-label">Stop Recording</span>
+                        <span class="tool-desc">Save video to Downloads</span>
+                    </button>
+                    <button class="tool-card glass" id="btn-crash" aria-label="Save last crash log">
+                        <div class="glass-bg"></div>
+                        <div class="tool-icon">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+                        </div>
+                        <div class="tool-label">Crash Dump</div>
+                        <div class="tool-desc">Extract fatal crashes</div>
+                    </button>
+
+                    <button class="tool-card glass" id="btn-wireless">
+                        <div class="glass-bg"></div>
+                        <div class="tool-icon">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.55a11 11 0 0 1 14.08 0"></path><path d="M1.42 9a16 16 0 0 1 21.16 0"></path><path d="M8.53 16.11a6 6 0 0 1 6.95 0"></path><line x1="12" y1="20" x2="12.01" y2="20"></line></svg>
+                        </div>
+                        <div class="tool-label">Wireless Connect</div>
+                        <div class="tool-desc">Connect via Wi-Fi IP</div>
+                    </button>
+
+                </div>
+            </div>
+        </section>
+
+        <!-- ── Terminal ──────────────────────────────────── -->
+        <section class="card glass" id="section-terminal">
+            <div class="glass-bg"></div>
+            <div class="terminal-header">
+                <div class="terminal-title-row">
+                    <div class="terminal-dots" aria-hidden="true">
+                        <span></span><span></span><span></span>
+                    </div>
+                    <span class="terminal-title">Live Output</span>
+                    <div class="terminal-status" id="terminal-status">
+                        <span class="status-dot idle" id="status-dot" aria-hidden="true"></span>
+                        <span id="status-label">Idle</span>
+                    </div>
+                </div>
+                <div class="terminal-toolbar">
+                    <div class="search-wrapper">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                        <input type="text" id="log-search" placeholder="Filter logs…" aria-label="Filter live logs" autocomplete="off" spellcheck="false">
+                        <button id="btn-search-clear" class="search-clear hidden" aria-label="Clear search">×</button>
+                    </div>
+                    <div class="terminal-actions">
+                        <button class="btn-tool" id="btn-download-sh" title="Download as shell script" aria-label="Download .sh script">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                            .sh
+                        </button>
+                        <button class="btn-tool" id="btn-copy-log" title="Copy all logs to clipboard" aria-label="Copy logs to clipboard">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                            Copy
+                        </button>
+                        <button class="btn-tool" id="btn-clear-terminal" title="Clear terminal" aria-label="Clear terminal">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14H6L5 6"/></svg>
+                        </button>
+                    </div>
+                </div>
+            </div>
+            <div class="terminal glass" id="terminal-output" role="log" aria-label="Live log output" aria-live="off">
+                <div class="glass-bg"></div>
+                <div class="log-line sys">Ready. Waiting for user actions…</div>
+            </div>
+            <div class="terminal-footer">
+                <span id="line-count">1 line</span>
+                <span id="match-count" class="hidden"></span>
+            </div>
+        </section>
+    </div>
+
+    <div id="toast-container" aria-live="polite"></div>
+
+    <!-- Wireless Modal -->
+    <div id="wireless-modal" class="modal-overlay hidden">
+        <div class="modal-content glass">
+            <div class="glass-bg"></div>
+            <h3 style="margin-bottom: 0.5rem;">Wireless Connect</h3>
+            <p class="help-text" style="margin-bottom: 1rem;">Enter the device IP address (e.g., 192.168.1.55 or 192.168.1.55:5555)</p>
+            <div class="form-group" style="margin-bottom: 1rem;">
+                <input type="text" id="wireless-ip" placeholder="192.168..." value="192.168." style="width: 100%; padding: 0.75rem; border-radius: 6px; background: rgba(0,0,0,0.2); border: 1px solid var(--border-default); color: var(--text-primary); font-family: monospace;">
+            </div>
+            <div style="display: flex; gap: 0.5rem; justify-content: flex-end;">
+                <button class="btn btn-outline" id="btn-wireless-cancel">Cancel</button>
+                <button class="btn btn-danger" id="btn-wireless-disconnect" style="margin-left: auto;">Disconnect All</button>
+                <button class="btn btn-primary" id="btn-wireless-connect">Connect</button>
+            </div>
+        </div>
+    </div>
+
+    <script src="app.js"></script>
+</body>
+</html>
