@@ -21,7 +21,6 @@ document.addEventListener('DOMContentLoaded', () => {
     const btnDownloadSh   = $('btn-download-sh');
     const btnCopyLog      = $('btn-copy-log');
     const btnClearTerm    = $('btn-clear-terminal');
-    const btnLiteMode     = $('btn-lite-mode');
     const stepClear       = $('step-clear');
     const stepStart       = $('step-start');
     const stepStop        = $('step-stop');
@@ -46,7 +45,6 @@ document.addEventListener('DOMContentLoaded', () => {
     let currentOS    = 'android';
     let searchTerm   = '';
     let scrollTimer  = null;
-    let totalLines   = 1; // starts with the "Ready." line
 
     // ── Utility: escape HTML to prevent XSS ─────────
     function escapeHtml(str) {
@@ -422,11 +420,11 @@ echo "Saved to ${filename}"
 
         if (!forceUIReset) {
             try {
-                await fetch('/api/stop', { method: 'POST' });
+                await fetch('/api/stop', { method: 'POST', headers: {'Content-Type':'application/json'}, body: '{}' });
                 setStepDone(stepStop);
                 setStatus('success', 'Saved');
-                logToTerminal(`Log saved to ~/Downloads/${filename}`, 'success');
-                showToast(`Saved to Downloads/${filename}`, 'success', 5000);
+                logToTerminal(`Log saved to collected_data/${filename}`, 'success');
+                showToast(`Saved to collected_data/${filename}`, 'success', 5000);
 
                 // Auto-reset status after a few seconds
                 setTimeout(() => setStatus('idle', 'Idle'), 4000);

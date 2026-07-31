@@ -19,7 +19,7 @@ sudo apt install -y python3-flask
 
 APP_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 DESKTOP_FILE="$HOME/.local/share/applications/logcollector.desktop"
-ICON_PATH="$APP_DIR/icon.png"
+ICON_PATH="$APP_DIR/icon.svg"
 
 # Create a simple placeholder icon if one doesn't exist
 if [ ! -f "$ICON_PATH" ]; then

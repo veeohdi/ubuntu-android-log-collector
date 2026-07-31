@@ -66,9 +66,9 @@ def check_dependencies():
 # Check and install Flask before importing it
 check_dependencies()
 
-from flask import Flask, request, jsonify, Response, send_from_directory
+from flask import Flask, request, jsonify, Response, send_from_directory, abort
 
-app = Flask(__name__, static_folder='.', static_url_path='')
+app = Flask(__name__)
 
 # Global state
 log_process = None
@@ -154,7 +154,6 @@ adb_path = get_adb_path()
 def require_json():
     if request.path.startswith('/api/') and request.method == 'POST':
         if not request.is_json:
-            from flask import jsonify
             return jsonify({"status": "error", "message": "Content-Type must be application/json"}), 415
 
 @app.route('/')
@@ -166,7 +165,6 @@ def static_files(path):
     allowed_files = {'index.html', 'style.css', 'app.js', 'icon.svg'}
     if path in allowed_files:
         return send_from_directory('.', path)
-    from flask import abort
     abort(404)
 
 @app.route('/api/clear', methods=['POST'])
@@ -337,9 +335,8 @@ def take_screenshot():
     data = request.json or {}
     target_os = data.get('os', 'android')
     session_name = data.get('filename', 'bug_log')
-    timestamp = time.strftime('%Y%m%d_%H%M%S')
     try:
-        filepath = get_session_path(session_name, "[image]", f"_{timestamp}.png")
+        filepath = get_session_path(session_name, "[image]", ".png")
     except ValueError as e:
         return jsonify({"status": "error", "message": str(e)}), 400
     
@@ -435,9 +432,8 @@ def extract_crash():
         return jsonify({"status": "error", "message": "Not supported on iOS via this tool"}), 400
         
     session_name = data.get('filename', 'bug_log')
-    timestamp = time.strftime('%Y%m%d_%H%M%S')
     try:
-        filepath = get_session_path(session_name, "[crash]", f"_{timestamp}.txt")
+        filepath = get_session_path(session_name, "[crash]", ".txt")
     except ValueError as e:
         return jsonify({"status": "error", "message": str(e)}), 400
     
