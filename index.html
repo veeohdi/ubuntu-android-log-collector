@@ -255,13 +255,13 @@
     <div id="toast-container" aria-live="polite"></div>
 
     <!-- Wireless Modal -->
-    <div id="wireless-modal" class="modal-overlay hidden">
+    <div id="wireless-modal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="wireless-modal-title">
         <div class="modal-content glass">
             <div class="glass-bg"></div>
-            <h3 style="margin-bottom: 0.5rem;">Wireless Connect</h3>
+            <h3 id="wireless-modal-title" style="margin-bottom: 0.5rem;">Wireless Connect</h3>
             <p class="help-text" style="margin-bottom: 1rem;">Enter the device IP address (e.g., 192.168.1.55 or 192.168.1.55:5555)</p>
             <div class="form-group" style="margin-bottom: 1rem;">
-                <input type="text" id="wireless-ip" placeholder="192.168..." value="192.168." style="width: 100%; padding: 0.75rem; border-radius: 6px; background: rgba(0,0,0,0.2); border: 1px solid var(--border-default); color: var(--text-primary); font-family: monospace;">
+                <input type="text" id="wireless-ip" aria-label="Device IP address" placeholder="192.168..." value="192.168." style="width: 100%; padding: 0.75rem; border-radius: 6px; background: rgba(0,0,0,0.2); border: 1px solid var(--border-default); color: var(--text-primary); font-family: monospace;">
             </div>
             <div style="display: flex; gap: 0.5rem; justify-content: flex-end;">
                 <button class="btn btn-outline" id="btn-wireless-cancel">Cancel</button>
@@ -271,12 +271,12 @@
         </div>
     </div>
     <!-- File Transfer Modal -->
-    <div id="file-transfer-modal" class="modal-overlay hidden">
+    <div id="file-transfer-modal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="file-transfer-title">
         <div class="modal-content glass" style="max-width: 600px;">
             <div class="glass-bg"></div>
             <div class="modal-header">
-                <h3>ADB File Transfer</h3>
-                <button class="btn-close" id="btn-file-transfer-close">&times;</button>
+                <h3 id="file-transfer-title">ADB File Transfer</h3>
+                <button class="btn-close" id="btn-file-transfer-close" aria-label="Close modal">&times;</button>
             </div>
             <div class="modal-body">
                 <div style="display: flex; gap: 10px; margin-bottom: 1rem;">

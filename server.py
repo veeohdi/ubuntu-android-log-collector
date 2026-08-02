@@ -8,7 +8,6 @@ import datetime
 import shutil
 import tempfile
 import werkzeug.utils
-import urllib.request
 
 def check_dependencies():
     missing_deps = False
@@ -21,7 +20,6 @@ def check_dependencies():
 
     # idevicesyslog check (Linux/macOS only, skip on Windows)
     if os.name != 'nt':
-        import shutil
         if not shutil.which("idevicesyslog"):
             print("[~] Optional dependency not found: libimobiledevice-utils (iOS support only)")
             print("    To enable iOS logging, run: sudo apt-get install libimobiledevice-utils")
@@ -49,7 +47,7 @@ def check_dependencies():
         else:
             # Linux: use apt-get
             print("You may be prompted for your password to authorize the installation.\n")
-            import shutil
+
             install_commands = ["apt-get install -y python3-flask"]
             full_command = "apt-get update && " + " && ".join(install_commands)
             if shutil.which("pkexec"):
@@ -70,7 +68,7 @@ def check_dependencies():
 # Check and install Flask before importing it
 check_dependencies()
 
-from flask import Flask, request, jsonify, Response, send_from_directory, abort
+from flask import Flask, request, jsonify, Response, send_from_directory, abort, send_file, after_this_request
 
 app = Flask(__name__)
 
@@ -134,7 +132,6 @@ def get_session_path(session_name: str, prefix: str, ext: str) -> str:
 # ADB path resolution (bundled or system)
 # ─────────────────────────────────────────────
 def get_adb_path():
-    import shutil
     sys_adb = shutil.which("adb")
     if sys_adb:
         return "adb"
@@ -150,6 +147,22 @@ def get_adb_path():
     return "adb"  # last resort fallback
 
 adb_path = get_adb_path()
+
+# ─────────────────────────────────────────────
+# ADB device check
+# ─────────────────────────────────────────────
+_SAFE_PATH_RE = re.compile(r'^[a-zA-Z0-9/_\-.]+$')
+
+def check_adb_status():
+    """Verify an ADB device is connected. Raises RuntimeError if not."""
+    try:
+        res = subprocess.run([adb_path, "get-state"], capture_output=True, text=True, timeout=5)
+        if res.returncode != 0 or "device" not in res.stdout:
+            raise RuntimeError("No ADB device connected. Please connect a device and try again.")
+    except FileNotFoundError:
+        raise RuntimeError("ADB not found. Please install ADB or connect a device.")
+    except subprocess.TimeoutExpired:
+        raise RuntimeError("ADB timed out. Is the device connected?")
 
 # ─────────────────────────────────────────────
 # Routes
@@ -355,6 +368,9 @@ def take_screenshot():
             with open(filepath, 'wb') as f:
                 res = subprocess.run([adb_path, "exec-out", "screencap", "-p"], stdout=f, stderr=subprocess.PIPE, timeout=10)
             if res.returncode != 0:
+                # Clean up empty/broken file
+                if os.path.exists(filepath):
+                    os.remove(filepath)
                 err = res.stderr.decode('utf-8', errors='ignore') if res.stderr else "Screenshot failed"
                 return jsonify({"status": "error", "message": err}), 400
                 
@@ -496,6 +512,9 @@ def api_files_list():
         
     data = request.json or {}
     path = data.get('path', '/sdcard/Download/')
+    # I3: Sanitize path to prevent shell injection
+    if not _SAFE_PATH_RE.match(path):
+        return jsonify({"status": "error", "message": "Invalid path characters"}), 400
     try:
         result = subprocess.run([adb_path, "shell", "ls", "-1p", path], check=True, capture_output=True, text=True)
         files = result.stdout.strip().split('\n')
@@ -523,13 +542,18 @@ def api_files_pull():
     path = request.args.get('path')
     if not path:
         abort(400, "Missing path parameter")
-        
+    # I3: Sanitize path
+    if not _SAFE_PATH_RE.match(path):
+        abort(400, "Invalid path characters")
+    # I2: Strip trailing slashes to avoid empty filename
+    path = path.rstrip('/')
     filename = path.split('/')[-1]
+    if not filename:
+        abort(400, "Invalid file path")
     tmp_path = os.path.join(tempfile.gettempdir(), filename)
     
     try:
         subprocess.run([adb_path, "pull", path, tmp_path], check=True, capture_output=True)
-        from flask import send_file, after_this_request
         @after_this_request
         def remove_file(response):
             try:

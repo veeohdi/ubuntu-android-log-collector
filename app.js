@@ -6,7 +6,6 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // ── DOM refs ────────────────────────────────────
     const $  = (id) => document.getElementById(id);
-    const $$ = (sel) => document.querySelectorAll(sel);
 
     const filenameInput   = $('log-filename');
     const appTitle        = $('app-title');
@@ -48,6 +47,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // ── Utility: escape HTML to prevent XSS ─────────
     function escapeHtml(str) {
+        str = String(str ?? '');
         return str
             .replace(/&/g, '&amp;')
             .replace(/</g, '&lt;')
@@ -64,7 +64,7 @@ document.addEventListener('DOMContentLoaded', () => {
         name = name.replace(/[^a-zA-Z0-9_\-]/g, '_').replace(/_+/g, '_').replace(/^_|_$/g, '');
         if (!name) name = 'bug_log';
         if (name.length > 64) name = name.slice(0, 64);
-        return name.endsWith('.txt') ? name : `${name}.txt`;
+        return name;
     }
 
     // ── Toast system ─────────────────────────────────
@@ -267,11 +267,22 @@ document.addEventListener('DOMContentLoaded', () => {
     // ── Copy log ─────────────────────────────────────
     btnCopyLog.addEventListener('click', () => {
         if (!logBuffer.length) { showToast('Nothing to copy yet.', 'warn'); return; }
-        navigator.clipboard.writeText(logBuffer.join('\n')).then(() => {
-            showToast('Logs copied to clipboard!', 'success');
-        }).catch(() => {
-            showToast('Clipboard access denied by browser.', 'error');
-        });
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(logBuffer.join('\n')).then(() => {
+                showToast('Logs copied to clipboard!', 'success');
+            }).catch(() => {
+                showToast('Clipboard access denied by browser.', 'error');
+            });
+        } else {
+            // Fallback for non-secure contexts (plain HTTP over LAN)
+            const ta = document.createElement('textarea');
+            ta.value = logBuffer.join('\n');
+            document.body.appendChild(ta);
+            ta.select();
+            try { document.execCommand('copy'); showToast('Logs copied!', 'success'); }
+            catch { showToast('Copy failed.', 'error'); }
+            document.body.removeChild(ta);
+        }
     });
 
     // ── Download .sh script ──────────────────────────
@@ -352,7 +363,8 @@ echo "Saved to ${filename}"
         setStepActive(stepStart);
         setStepDisabled(stepClear);
 
-        const appFilter = document.getElementById('app-filter').value.trim();
+        const appFilterEl = document.getElementById('app-filter');
+        const appFilter = appFilterEl ? appFilterEl.value.trim() : '';
 
         if (currentOS === 'ios') {
             logToTerminal(`> idevicesyslog > ${filename}`, 'sys');
@@ -378,6 +390,9 @@ echo "Saved to ${filename}"
 
                 showToast('Recording started — reproduce your bug now!', 'info', 5000);
 
+                // Clear log buffer for fresh session
+                logBuffer = [];
+
                 // Start SSE stream
                 if (eventSource) eventSource.close();
                 eventSource = new EventSource('/api/stream');
@@ -389,7 +404,8 @@ echo "Saved to ${filename}"
                     }
                 };
                 eventSource.onerror = () => {
-                    // SSE connection drop usually means the stream ended normally
+                    // SSE connection drop — close to prevent infinite reconnect
+                    if (eventSource) { eventSource.close(); eventSource = null; }
                     if (isRecording) {
                         logToTerminal('[Stream disconnected]', 'sys');
                     }
@@ -415,7 +431,6 @@ echo "Saved to ${filename}"
 
         if (eventSource) { eventSource.close(); eventSource = null; }
 
-        resetUI();
         logToTerminal('^C', 'sys');
 
         if (!forceUIReset) {
@@ -433,6 +448,7 @@ echo "Saved to ${filename}"
                 showToast(`Stop failed: ${e.message}`, 'error');
             }
         }
+        resetUI();
     }
 
     function resetUI() {
@@ -451,8 +467,18 @@ echo "Saved to ${filename}"
     // Ctrl+C shortcut
     document.addEventListener('keydown', (e) => {
         if (e.ctrlKey && (e.key === 'c' || e.key === 'C') && isRecording) {
-            e.preventDefault();
-            stopLogging();
+            // Only intercept if user isn't trying to copy selected text
+            if (!window.getSelection().toString()) {
+                e.preventDefault();
+                stopLogging();
+            }
+        }
+    });
+
+    // Escape key closes any open modal
+    document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') {
+            document.querySelectorAll('.modal-overlay:not(.hidden)').forEach(m => m.classList.add('hidden'));
         }
     });
 
@@ -596,7 +622,10 @@ echo "Saved to ${filename}"
 
         btnWirelessConnect.addEventListener('click', async () => {
             const ip = inputWirelessIp.value.trim();
-            if (!ip || ip === '192.168.') return;
+            if (!ip || ip === '192.168.') {
+                showToast('Please enter a valid IP address', 'warn');
+                return;
+            }
             
             closeWirelessModal();
             btnWireless.disabled = true;
@@ -645,7 +674,7 @@ echo "Saved to ${filename}"
         }
     }
 
-}); // end DOMContentLoaded
+
 
     // ── File Transfer ────────────────────────────────
     const btnFileTransfer = $('btn-file-transfer');
@@ -664,14 +693,12 @@ echo "Saved to ${filename}"
     if(btnFileTransfer) {
         btnFileTransfer.addEventListener('click', () => {
             modalFileTransfer.classList.remove('hidden');
-            setTimeout(() => modalFileTransfer.classList.add('active'), 10);
         });
     }
 
     if(btnFileTransferClose) {
         btnFileTransferClose.addEventListener('click', () => {
-            modalFileTransfer.classList.remove('active');
-            setTimeout(() => modalFileTransfer.classList.add('hidden'), 300);
+            modalFileTransfer.classList.add('hidden');
         });
     }
 
@@ -776,7 +803,7 @@ echo "Saved to ${filename}"
                 fileListContainer.innerHTML = `<div style="padding: 1rem; color: var(--danger);">${escapeHtml(data.message)}</div>`;
             }
         } catch(e) {
-            fileListContainer.innerHTML = `<div style="padding: 1rem; color: var(--danger);">Error: ${e.message}</div>`;
+            fileListContainer.innerHTML = `<div style="padding: 1rem; color: var(--color-danger);">Error: ${escapeHtml(e.message)}</div>`;
         }
     }
 
@@ -820,3 +847,5 @@ echo "Saved to ${filename}"
         });
     }
 
+
+}); // end DOMContentLoaded
