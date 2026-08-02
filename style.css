@@ -936,3 +936,74 @@ body.lite-mode .glass::before {
 }
 
 .hidden { display: none !important; }
+
+/* File Transfer Modal */
+.modal-overlay {
+    position: fixed; top: 0; left: 0; right: 0; bottom: 0;
+    background: rgba(0, 0, 0, 0.6);
+    backdrop-filter: blur(4px);
+    z-index: 1000;
+    display: flex; align-items: center; justify-content: center;
+    opacity: 0; pointer-events: none;
+    transition: opacity 0.3s ease;
+}
+.modal-overlay.active {
+    opacity: 1; pointer-events: all;
+}
+.modal-content {
+    background: var(--surface);
+    width: 90%; max-width: 500px;
+    border-radius: 12px;
+    box-shadow: 0 10px 25px rgba(0,0,0,0.2);
+    border: 1px solid var(--border);
+    transform: translateY(20px);
+    transition: transform 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+    display: flex; flex-direction: column;
+}
+.modal-overlay.active .modal-content {
+    transform: translateY(0);
+}
+.modal-header {
+    padding: 1rem 1.5rem;
+    border-bottom: 1px solid var(--border);
+    display: flex; justify-content: space-between; align-items: center;
+}
+.modal-header h3 { margin: 0; font-size: 1.1rem; }
+.btn-close {
+    background: none; border: none; font-size: 1.5rem; color: var(--text-muted);
+    cursor: pointer; padding: 0; margin: 0;
+}
+.btn-close:hover { color: var(--text-primary); }
+.modal-body {
+    padding: 1.5rem;
+}
+.file-drop-zone {
+    border: 2px dashed var(--border);
+    border-radius: 8px;
+    padding: 2rem; text-align: center;
+    cursor: pointer;
+    background: var(--surface-2);
+    transition: all 0.2s ease;
+    margin-bottom: 1.5rem;
+}
+.file-drop-zone.dragover {
+    border-color: var(--accent);
+    background: var(--accent-subtle);
+}
+.file-list-container {
+    max-height: 200px;
+    overflow-y: auto;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+}
+.file-item {
+    display: flex; align-items: center; gap: 10px;
+    padding: 0.5rem 1rem;
+    border-bottom: 1px solid var(--border);
+    cursor: pointer;
+}
+.file-item:last-child { border-bottom: none; }
+.file-item:hover { background: var(--surface-2); }
+.file-icon {
+    width: 24px; height: 24px; color: var(--accent);
+}

@@ -5,6 +5,10 @@ import re
 import subprocess
 import time
 import datetime
+import shutil
+import tempfile
+import werkzeug.utils
+import urllib.request
 
 def check_dependencies():
     missing_deps = False
@@ -153,6 +157,8 @@ adb_path = get_adb_path()
 @app.before_request
 def require_json():
     if request.path.startswith('/api/') and request.method == 'POST':
+        if request.path == '/api/files/push':
+            return
         if not request.is_json:
             return jsonify({"status": "error", "message": "Content-Type must be application/json"}), 415
 
@@ -452,6 +458,90 @@ def extract_crash():
     except Exception as e:
         return jsonify({"status": "error", "message": str(e)}), 500
 
+
+@app.route('/api/files/push', methods=['POST'])
+def api_files_push():
+    try:
+        check_adb_status()
+    except Exception as e:
+        return jsonify({"status": "error", "message": str(e)}), 400
+        
+    if 'file' not in request.files:
+        return jsonify({"status": "error", "message": "No file part"}), 400
+    file = request.files['file']
+    if file.filename == '':
+        return jsonify({"status": "error", "message": "No selected file"}), 400
+    
+    filename = werkzeug.utils.secure_filename(file.filename)
+    tmp_path = os.path.join(tempfile.gettempdir(), filename)
+    file.save(tmp_path)
+    
+    try:
+        subprocess.run([adb_path, "push", tmp_path, f"/sdcard/Download/{filename}"], check=True, capture_output=True)
+        return jsonify({"status": "success", "message": f"Pushed {filename} to /sdcard/Download/"})
+    except subprocess.CalledProcessError as e:
+        return jsonify({"status": "error", "message": f"Push failed: {e.stderr.decode('utf-8', errors='replace')}"}), 500
+    except Exception as e:
+        return jsonify({"status": "error", "message": str(e)}), 500
+    finally:
+        if os.path.exists(tmp_path):
+            os.remove(tmp_path)
+
+@app.route('/api/files/list', methods=['POST'])
+def api_files_list():
+    try:
+        check_adb_status()
+    except Exception as e:
+        return jsonify({"status": "error", "message": str(e)}), 400
+        
+    data = request.json or {}
+    path = data.get('path', '/sdcard/Download/')
+    try:
+        result = subprocess.run([adb_path, "shell", "ls", "-1p", path], check=True, capture_output=True, text=True)
+        files = result.stdout.strip().split('\n')
+        files = [f.strip() for f in files if f.strip() and not f.startswith('ls:')]
+        
+        parsed_files = []
+        for f in files:
+            is_dir = f.endswith('/')
+            name = f[:-1] if is_dir else f
+            parsed_files.append({"name": name, "is_dir": is_dir})
+            
+        return jsonify({"status": "success", "files": parsed_files, "path": path})
+    except subprocess.CalledProcessError as e:
+        return jsonify({"status": "error", "message": f"List failed: {e.stderr}"}), 500
+    except Exception as e:
+        return jsonify({"status": "error", "message": str(e)}), 500
+
+@app.route('/api/files/pull', methods=['GET'])
+def api_files_pull():
+    try:
+        check_adb_status()
+    except Exception as e:
+        abort(400, str(e))
+        
+    path = request.args.get('path')
+    if not path:
+        abort(400, "Missing path parameter")
+        
+    filename = path.split('/')[-1]
+    tmp_path = os.path.join(tempfile.gettempdir(), filename)
+    
+    try:
+        subprocess.run([adb_path, "pull", path, tmp_path], check=True, capture_output=True)
+        from flask import send_file, after_this_request
+        @after_this_request
+        def remove_file(response):
+            try:
+                os.remove(tmp_path)
+            except Exception:
+                pass
+            return response
+        return send_file(tmp_path, as_attachment=True, download_name=filename)
+    except subprocess.CalledProcessError as e:
+        abort(500, f"Pull failed: {e.stderr.decode('utf-8', errors='replace')}")
+    except Exception as e:
+        abort(500, str(e))
 
 if __name__ == '__main__':
     print("=====================================================")

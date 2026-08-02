@@ -646,3 +646,177 @@ echo "Saved to ${filename}"
     }
 
 }); // end DOMContentLoaded
+
+    // ── File Transfer ────────────────────────────────
+    const btnFileTransfer = $('btn-file-transfer');
+    const modalFileTransfer = $('file-transfer-modal');
+    const btnFileTransferClose = $('btn-file-transfer-close');
+    const tabPush = $('tab-push');
+    const tabPull = $('tab-pull');
+    const sectionPush = $('file-push-section');
+    const sectionPull = $('file-pull-section');
+    const fileDropZone = $('file-drop-zone');
+    const fileInput = $('file-input');
+    const btnPullList = $('btn-pull-list');
+    const pullPath = $('pull-path');
+    const fileListContainer = $('file-list-container');
+
+    if(btnFileTransfer) {
+        btnFileTransfer.addEventListener('click', () => {
+            modalFileTransfer.classList.remove('hidden');
+            setTimeout(() => modalFileTransfer.classList.add('active'), 10);
+        });
+    }
+
+    if(btnFileTransferClose) {
+        btnFileTransferClose.addEventListener('click', () => {
+            modalFileTransfer.classList.remove('active');
+            setTimeout(() => modalFileTransfer.classList.add('hidden'), 300);
+        });
+    }
+
+    if(tabPush && tabPull) {
+        tabPush.addEventListener('click', () => {
+            tabPush.classList.replace('btn-outline', 'btn-primary');
+            tabPull.classList.replace('btn-primary', 'btn-outline');
+            sectionPush.classList.remove('hidden');
+            sectionPull.classList.add('hidden');
+        });
+        tabPull.addEventListener('click', () => {
+            tabPull.classList.replace('btn-outline', 'btn-primary');
+            tabPush.classList.replace('btn-primary', 'btn-outline');
+            sectionPull.classList.remove('hidden');
+            sectionPush.classList.add('hidden');
+            loadFileList();
+        });
+    }
+
+    // Drag and Drop Logic
+    if(fileDropZone) {
+        ['dragenter', 'dragover', 'dragleave', 'drop'].forEach(eventName => {
+            fileDropZone.addEventListener(eventName, preventDefaults, false);
+        });
+        function preventDefaults (e) { e.preventDefault(); e.stopPropagation(); }
+
+        ['dragenter', 'dragover'].forEach(eventName => {
+            fileDropZone.addEventListener(eventName, () => fileDropZone.classList.add('dragover'), false);
+        });
+        ['dragleave', 'drop'].forEach(eventName => {
+            fileDropZone.addEventListener(eventName, () => fileDropZone.classList.remove('dragover'), false);
+        });
+
+        fileDropZone.addEventListener('drop', (e) => {
+            let dt = e.dataTransfer;
+            let files = dt.files;
+            handleFiles(files);
+        });
+
+        fileDropZone.addEventListener('click', () => {
+            fileInput.click();
+        });
+        fileInput.addEventListener('change', function() {
+            handleFiles(this.files);
+        });
+    }
+
+    async function handleFiles(files) {
+        if(files.length === 0) return;
+        const file = files[0];
+        
+        const formData = new FormData();
+        formData.append('file', file);
+        
+        logToTerminal(`Uploading ${file.name} to device...`, 'sys');
+        fileDropZone.querySelector('p').textContent = `Uploading ${file.name}...`;
+        
+        try {
+            const res = await fetch('/api/files/push', {
+                method: 'POST',
+                body: formData
+            });
+            const data = await res.json();
+            if(data.status === 'success') {
+                showToast(data.message, 'success');
+                logToTerminal(data.message, 'success');
+            } else {
+                showToast(`Push failed: ${data.message}`, 'error');
+                logToTerminal(`Push failed: ${data.message}`, 'error');
+            }
+        } catch(e) {
+            showToast('Server error uploading file', 'error');
+            logToTerminal(`Error: ${e.message}`, 'error');
+        } finally {
+            fileDropZone.querySelector('p').textContent = 'Drop file here or click to upload';
+            fileInput.value = '';
+        }
+    }
+
+    // Pull Logic
+    if(btnPullList) {
+        btnPullList.addEventListener('click', loadFileList);
+        pullPath.addEventListener('keypress', (e) => {
+            if(e.key === 'Enter') loadFileList();
+        });
+    }
+
+    async function loadFileList() {
+        const path = pullPath.value.trim();
+        fileListContainer.innerHTML = '<div style="padding: 1rem; text-align: center; color: var(--text-muted);">Loading...</div>';
+        try {
+            const res = await fetch('/api/files/list', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({ path })
+            });
+            const data = await res.json();
+            
+            if(data.status === 'success') {
+                renderFileList(data.files, data.path);
+            } else {
+                fileListContainer.innerHTML = `<div style="padding: 1rem; color: var(--danger);">${escapeHtml(data.message)}</div>`;
+            }
+        } catch(e) {
+            fileListContainer.innerHTML = `<div style="padding: 1rem; color: var(--danger);">Error: ${e.message}</div>`;
+        }
+    }
+
+    function renderFileList(files, currentPath) {
+        fileListContainer.innerHTML = '';
+        if(files.length === 0) {
+            fileListContainer.innerHTML = '<div style="padding: 1rem; text-align: center; color: var(--text-muted);">Empty folder</div>';
+            return;
+        }
+        
+        // Sort: folders first
+        files.sort((a, b) => {
+            if(a.is_dir && !b.is_dir) return -1;
+            if(!a.is_dir && b.is_dir) return 1;
+            return a.name.localeCompare(b.name);
+        });
+
+        files.forEach(f => {
+            const div = document.createElement('div');
+            div.className = 'file-item';
+            
+            const icon = f.is_dir ? 
+                `<svg class="file-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path></svg>` : 
+                `<svg class="file-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"></path><polyline points="13 2 13 9 20 9"></polyline></svg>`;
+            
+            div.innerHTML = `${icon} <span style="flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${escapeHtml(f.name)}</span>`;
+            
+            div.addEventListener('click', () => {
+                let newPath = currentPath.endsWith('/') ? currentPath + f.name : currentPath + '/' + f.name;
+                if(f.is_dir) {
+                    pullPath.value = newPath + '/';
+                    loadFileList();
+                } else {
+                    // Download file
+                    logToTerminal(`Pulling ${newPath}...`, 'sys');
+                    showToast(`Pulling ${f.name}...`, 'info');
+                    window.location.href = `/api/files/pull?path=${encodeURIComponent(newPath)}`;
+                }
+            });
+            fileListContainer.appendChild(div);
+        });
+    }
+
