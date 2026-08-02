@@ -480,6 +480,23 @@ echo "Saved to ${filename}"
     });
 
     // ── Advanced: Screen Record ──────────────────────
+    let recordTimerInterval = null;
+    let recordStartTime = 0;
+    const recordTimerDesc = $('record-timer-desc');
+
+    function updateRecordTimer() {
+        if (!recordTimerDesc) return;
+        const elapsed = Math.floor((Date.now() - recordStartTime) / 1000);
+        const m = String(Math.floor(elapsed / 60)).padStart(2, '0');
+        const s = String(elapsed % 60).padStart(2, '0');
+        recordTimerDesc.textContent = `${m}:${s} - Tap to stop`;
+    }
+
+    function clearRecordTimer() {
+        if (recordTimerInterval) clearInterval(recordTimerInterval);
+        recordTimerInterval = null;
+        if (recordTimerDesc) recordTimerDesc.textContent = 'Save video to collected_data';
+    }
     btnRecordStart.addEventListener('click', async () => {
         btnRecordStart.disabled = true;
         logToTerminal('> adb shell screenrecord /sdcard/bug_record.mp4', 'sys');
@@ -490,6 +507,11 @@ echo "Saved to ${filename}"
             if (data.status === 'success') {
                 logToTerminal('Screen recording started on device.', 'sys');
                 showToast('Screen recording — tap Stop when done.', 'info');
+                
+                recordStartTime = Date.now();
+                updateRecordTimer();
+                recordTimerInterval = setInterval(updateRecordTimer, 1000);
+                
                 btnRecordStart.classList.add('hidden');
                 btnRecordStop.classList.remove('hidden');
                 btnRecordStop.disabled = false;
@@ -523,6 +545,7 @@ echo "Saved to ${filename}"
             logToTerminal(`Error: ${e.message}`, 'error');
             showToast('Server error stopping recording.', 'error');
         } finally {
+            clearRecordTimer();
             btnRecordStop.classList.add('hidden');
             btnRecordStart.classList.remove('hidden');
             btnRecordStart.disabled = false;

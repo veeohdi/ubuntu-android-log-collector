@@ -377,7 +377,7 @@ def start_record():
         )
         # Small pause to let the setting propagate before recording starts
         time.sleep(0.5)
-        record_process = subprocess.Popen([adb_path, "shell", "screenrecord", "/sdcard/bug_record.mp4"])
+        record_process = subprocess.Popen([adb_path, "shell", "screenrecord", "--bit-rate", "2000000", "/sdcard/bug_record.mp4"])
         return jsonify({"status": "success", "message": "Screen recording started (touches visible)"})
     except Exception as e:
         return jsonify({"status": "error", "message": str(e)}), 500
