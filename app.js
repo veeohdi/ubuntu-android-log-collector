@@ -800,7 +800,7 @@ echo "Saved to ${filename}"
             if(data.status === 'success') {
                 renderFileList(data.files, data.path);
             } else {
-                fileListContainer.innerHTML = `<div style="padding: 1rem; color: var(--danger);">${escapeHtml(data.message)}</div>`;
+                fileListContainer.innerHTML = `<div style="padding: 1rem; color: var(--color-danger);">${escapeHtml(data.message)}</div>`;
             }
         } catch(e) {
             fileListContainer.innerHTML = `<div style="padding: 1rem; color: var(--color-danger);">Error: ${escapeHtml(e.message)}</div>`;
