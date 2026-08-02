@@ -689,6 +689,9 @@ echo "Saved to ${filename}"
     const btnPullList = $('btn-pull-list');
     const pullPath = $('pull-path');
     const fileListContainer = $('file-list-container');
+    const btnPullUp = $('btn-pull-up');
+    const btnPullHome = $('btn-pull-home');
+    const pullBreadcrumbs = $('pull-breadcrumbs');
 
     if(btnFileTransfer) {
         btnFileTransfer.addEventListener('click', () => {
@@ -786,6 +789,35 @@ echo "Saved to ${filename}"
         });
     }
 
+    if(btnPullUp) {
+        btnPullUp.addEventListener('click', () => {
+            const current = pullPath.value.trim();
+            const parent = getParentDirectory(current);
+            pullPath.value = parent;
+            loadFileList();
+        });
+    }
+
+    if(btnPullHome) {
+        btnPullHome.addEventListener('click', () => {
+            pullPath.value = '/sdcard/Download/';
+            loadFileList();
+        });
+    }
+
+    function getParentDirectory(path) {
+        let trimmed = path.trim().replace(/\/+$/, '');
+        if (!trimmed || trimmed === '/' || trimmed === '.') {
+            return '/';
+        }
+        let parts = trimmed.split('/');
+        parts.pop();
+        let parent = parts.join('/');
+        if (!parent) parent = '/';
+        if (!parent.endsWith('/')) parent += '/';
+        return parent;
+    }
+
     async function loadFileList() {
         const path = pullPath.value.trim();
         fileListContainer.innerHTML = '<div style="padding: 1rem; text-align: center; color: var(--text-muted);">Loading...</div>';
@@ -798,6 +830,12 @@ echo "Saved to ${filename}"
             const data = await res.json();
             
             if(data.status === 'success') {
+                if (pullBreadcrumbs) {
+                    pullBreadcrumbs.textContent = data.path;
+                }
+                if (btnPullUp) {
+                    btnPullUp.disabled = (data.path === '/' || data.path === '');
+                }
                 renderFileList(data.files, data.path);
             } else {
                 fileListContainer.innerHTML = `<div style="padding: 1rem; color: var(--color-danger);">${escapeHtml(data.message)}</div>`;
