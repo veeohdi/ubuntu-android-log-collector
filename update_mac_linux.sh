@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 echo "==========================================="
-echo " Updating Android Log Collector "
+echo " Updating OmniLog "
 echo "==========================================="
 echo ""
 

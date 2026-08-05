@@ -6,7 +6,7 @@ if ! command -v python3 &> /dev/null; then
     exit 1
 fi
 
-echo "Starting the Android Log Collector Web Server..."
+echo "Starting the OmniLog Web Server..."
 
 # Ensure we are in the correct directory (crucial for desktop shortcuts)
 cd "$(dirname "$0")" || exit 1

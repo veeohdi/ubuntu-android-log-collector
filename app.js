@@ -1,5 +1,5 @@
 /* ═══════════════════════════════════════════════════
-   Log Collector — App Logic
+   OmniLog — App Logic
    ═══════════════════════════════════════════════════ */
 
 document.addEventListener('DOMContentLoaded', () => {
@@ -9,6 +9,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     const filenameInput   = $('log-filename');
     const appTitle        = $('app-title');
+    const appSubtitle     = $('app-subtitle');
     const prereqContent   = $('prereq-content');
     const cmdClear        = $('cmd-clear');
     const cmdStart        = $('cmd-start');
@@ -125,7 +126,7 @@ document.addEventListener('DOMContentLoaded', () => {
             const name = getCleanFilename();
 
             if (currentOS === 'ios') {
-                if (appTitle) appTitle.textContent = 'iOS Log Collector';
+                if (appSubtitle) appSubtitle.textContent = 'iOS Log Mode';
                 if (prereqContent) prereqContent.innerHTML = '<strong>Requirement:</strong> Install libimobiledevice for iOS support: <code class="inline-code">sudo apt-get install libimobiledevice-utils</code>';
                 if (cmdClear) cmdClear.textContent = 'Not required for iOS';
                 if (stepClearDesc) stepClearDesc.textContent = 'iOS streams live logs and does not require manual clearing.';
@@ -141,7 +142,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 if (btnCrash) btnCrash.classList.add('hidden');
                 if (advancedBadge) advancedBadge.textContent = 'iOS: screenshot only';
             } else {
-                if (appTitle) appTitle.textContent = 'Android Log Collector';
+                if (appSubtitle) appSubtitle.textContent = 'Android Log Mode';
                 if (prereqContent) prereqContent.innerHTML = '<strong>Requirement:</strong> ADB is bundled — no install needed. For iOS, run: <code class="inline-code">sudo apt-get install libimobiledevice-utils</code>';
                 if (cmdClear) cmdClear.textContent = 'adb logcat -c';
                 if (stepClearDesc) stepClearDesc.textContent = 'Wipe previous device logs to ensure a clean capture.';
@@ -291,7 +292,7 @@ document.addEventListener('DOMContentLoaded', () => {
         let script = '';
         if (currentOS === 'ios') {
             script = `#!/usr/bin/env bash
-echo "=== iOS Log Collector ==="
+echo "=== OmniLog — iOS ==="
 if ! command -v idevicesyslog &>/dev/null; then
     echo "libimobiledevice not installed. Run: sudo apt-get install libimobiledevice-utils"
     exit 1
@@ -302,7 +303,7 @@ echo "Saved to ${filename}"
 `;
         } else {
             script = `#!/usr/bin/env bash
-echo "=== Android Log Collector ==="
+echo "=== OmniLog — Android ==="
 if ! command -v adb &>/dev/null; then
     echo "ADB not installed. Run: sudo apt-get install adb"
     exit 1

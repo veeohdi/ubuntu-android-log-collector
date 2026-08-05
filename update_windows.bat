@@ -1,6 +1,6 @@
 @echo off
 echo ===========================================
-echo  Updating Android Log Collector (Windows)
+echo  Updating OmniLog (Windows)
 echo ===========================================
 echo.
 

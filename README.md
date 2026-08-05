@@ -1,4 +1,4 @@
-# Multi-OS Device Log Collector
+# OmniLog
 
 A local web interface for capturing live logs from Android and iOS devices. Supports real-time log streaming and includes tools for screenshots, screen recording, and crash dump extraction.
 
@@ -16,8 +16,8 @@ This application is designed to be completely self-configuring. You only need to
 ### Windows Users
 1. Double-click the `install_windows.bat` file.
    * If you don't have Python installed, it will halt and prompt you to download it. **Important: check the "Add python.exe to PATH" box during the Python installation!**
-   * The installer will then automatically download necessary dependencies (like Flask) and place a **Log Collector** shortcut on your Desktop.
-2. Double-click the **Log Collector** shortcut on your Desktop to start the app. The server will run in the background and automatically open the web UI in your browser.
+   * The installer will then automatically download necessary dependencies (like Flask) and place an **OmniLog** shortcut on your Desktop.
+2. Double-click the **OmniLog** shortcut on your Desktop to start the app. The server will run in the background and automatically open the web UI in your browser.
 
 ### macOS Users
 1. Open your terminal, navigate to this folder, and run the macOS installer:
@@ -26,8 +26,8 @@ This application is designed to be completely self-configuring. You only need to
    ./install_mac.sh
    ```
    *(This script will automatically install Homebrew, Python, and the iOS/Android dependencies if you don't have them).*
-2. The installer will generate a native **Log Collector.app** shortcut on your Desktop.
-3. Double-click the **Log Collector.app** shortcut on your Desktop whenever you want to use the application!
+2. The installer will generate a native **OmniLog.app** shortcut on your Desktop.
+3. Double-click the **OmniLog.app** shortcut on your Desktop whenever you want to use the application!
 
 ### Ubuntu / Linux Users
 1. Open your terminal, navigate to this folder, and run the Linux installer:
@@ -36,8 +36,8 @@ This application is designed to be completely self-configuring. You only need to
    ./install_ubuntu.sh
    ```
    *(This script will automatically ensure Python and Flask are installed correctly).*
-2. The installer will add the **Log Collector** shortcut directly to your system's Application Menu.
-3. You can now press the Super/Windows key, search for **Log Collector**, and click it to launch the app!
+2. The installer will add the **OmniLog** shortcut directly to your system's Application Menu.
+3. You can now press the Super/Windows key, search for **OmniLog**, and click it to launch the app!
 
 ---
 

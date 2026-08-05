@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 echo "==========================================="
-echo " Installing Android Log Collector (macOS)"
+echo " Installing OmniLog (macOS)"
 echo "==========================================="
 echo ""
 
@@ -22,7 +22,7 @@ APP_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SHORTCUT_DIR="$HOME/Desktop"
 
 echo "Creating Desktop shortcut..."
-APPLESCRIPT_TMP="/tmp/LogCollectorShortcut.applescript"
+APPLESCRIPT_TMP="/tmp/OmniLogShortcut.applescript"
 cat <<EOF > "$APPLESCRIPT_TMP"
 tell application "Terminal"
     do script "'$APP_DIR/run.sh'"
@@ -30,11 +30,11 @@ tell application "Terminal"
 end tell
 EOF
 
-osacompile -o "$SHORTCUT_DIR/Log Collector.app" "$APPLESCRIPT_TMP"
+osacompile -o "$SHORTCUT_DIR/OmniLog.app" "$APPLESCRIPT_TMP"
 rm "$APPLESCRIPT_TMP"
 
 echo ""
 echo "==========================================="
 echo "Installation Complete!"
-echo "You can now double-click the 'Log Collector' app on your Desktop to start it!"
+echo "You can now double-click the 'OmniLog' app on your Desktop to start it!"
 echo "==========================================="

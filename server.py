@@ -569,7 +569,7 @@ def api_files_pull():
 
 if __name__ == '__main__':
     print("=====================================================")
-    print("📱 Multi-OS Log Collector Web Server")
+    print("📱 OmniLog Web Server")
     print("=====================================================")
     print(f"  ADB path: {adb_path}")
     print("  Starting server on http://127.0.0.1:8085")

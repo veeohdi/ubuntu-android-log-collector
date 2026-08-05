@@ -1,6 +1,6 @@
 #!/bin/bash
 echo "==========================================="
-echo " Installing Android Log Collector "
+echo " Installing OmniLog "
 echo "==========================================="
 echo ""
 
@@ -18,7 +18,7 @@ sudo apt update
 sudo apt install -y python3-flask
 
 APP_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-DESKTOP_FILE="$HOME/.local/share/applications/logcollector.desktop"
+DESKTOP_FILE="$HOME/.local/share/applications/omnilog.desktop"
 ICON_PATH="$APP_DIR/icon.svg"
 
 # Create a simple placeholder icon if one doesn't exist
@@ -31,8 +31,8 @@ fi
 cat <<EOF > "$DESKTOP_FILE"
 [Desktop Entry]
 Version=1.0
-Name=Log Collector
-Comment=Multi-OS Device Log Collector
+Name=OmniLog
+Comment=OmniLog Multi-OS Device Log Tool
 Exec=$APP_DIR/run.sh
 Icon=$ICON_PATH
 Terminal=true
@@ -50,6 +50,6 @@ if [ -f "$APP_DIR/deps/adb" ]; then
 fi
 
 echo "Installation Complete!"
-echo "You can now find 'Log Collector' in your Ubuntu application menu."
+echo "You can now find 'OmniLog' in your application menu."
 echo "You never have to run this script or touch the terminal again!"
 echo "==========================================="

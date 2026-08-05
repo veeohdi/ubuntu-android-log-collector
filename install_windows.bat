@@ -1,6 +1,6 @@
 @echo off
 echo ===========================================
-echo  Installing Android Log Collector (Windows)
+echo  Installing OmniLog (Windows)
 echo ===========================================
 echo.
 echo Checking for Python...
@@ -24,7 +24,7 @@ python -m pip install --upgrade pip
 pip install flask
 echo.
 set APP_DIR=%~dp0
-set SHORTCUT_PATH=%USERPROFILE%\Desktop\Log Collector.lnk
+set SHORTCUT_PATH=%USERPROFILE%\Desktop\OmniLog.lnk
 set VBS_SCRIPT="%TEMP%\CreateShortcut.vbs"
 
 echo Set oWS = WScript.CreateObject("WScript.Shell") > %VBS_SCRIPT%
@@ -32,14 +32,14 @@ echo sLinkFile = "%SHORTCUT_PATH%" >> %VBS_SCRIPT%
 echo Set oLink = oWS.CreateShortcut(sLinkFile) >> %VBS_SCRIPT%
 echo oLink.TargetPath = "%APP_DIR%run.bat" >> %VBS_SCRIPT%
 echo oLink.WorkingDirectory = "%APP_DIR%" >> %VBS_SCRIPT%
-echo oLink.Description = "Multi-OS Device Log Collector" >> %VBS_SCRIPT%
+echo oLink.Description = "OmniLog Multi-OS Device Log Tool" >> %VBS_SCRIPT%
 echo oLink.Save >> %VBS_SCRIPT%
 
 cscript //nologo %VBS_SCRIPT%
 del %VBS_SCRIPT%
 
 echo Installation Complete!
-echo You can now find 'Log Collector' on your Desktop.
+echo You can now find 'OmniLog' on your Desktop.
 echo You never have to run this script or touch the terminal again!
 echo ===========================================
 pause
