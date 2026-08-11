@@ -236,6 +236,41 @@ def disconnect_wireless():
     except Exception as e:
         return jsonify({"status": "error", "message": str(e)}), 500
 
+@app.route('/api/wireless/tcpip', methods=['POST'])
+def wireless_tcpip():
+    try:
+        res = subprocess.run([adb_path, "tcpip", "5555"], capture_output=True, text=True, timeout=10)
+        output = res.stdout.strip() or res.stderr.strip()
+        if res.returncode == 0:
+            return jsonify({"status": "success", "message": "ADB restarted in TCP mode. You can now unplug your USB cable."})
+        else:
+            return jsonify({"status": "error", "message": output or "Failed to start TCP mode."}), 400
+    except subprocess.TimeoutExpired:
+        return jsonify({"status": "error", "message": "ADB timed out. Is a device connected via USB?"}), 408
+    except Exception as e:
+        return jsonify({"status": "error", "message": str(e)}), 500
+
+@app.route('/api/wireless/pair', methods=['POST'])
+def wireless_pair():
+    data = request.json or {}
+    ip = data.get('ip', '').strip()
+    code = data.get('code', '').strip()
+    
+    if not ip or not code:
+        return jsonify({"status": "error", "message": "IP address and pairing code are required."}), 400
+        
+    try:
+        res = subprocess.run([adb_path, "pair", ip, code], capture_output=True, text=True, timeout=15)
+        output = res.stdout.strip() or res.stderr.strip()
+        if "Successfully paired to" in output or "Success" in output:
+            return jsonify({"status": "success", "message": output})
+        else:
+            return jsonify({"status": "error", "message": output}), 400
+    except subprocess.TimeoutExpired:
+        return jsonify({"status": "error", "message": "Pairing timed out."}), 408
+    except Exception as e:
+        return jsonify({"status": "error", "message": str(e)}), 500
+
 @app.route('/api/start', methods=['POST'])
 def start_logging():
     global log_process, log_file_handle
@@ -400,6 +435,13 @@ def start_record():
         # Small pause to let the setting propagate before recording starts
         time.sleep(0.5)
         record_process = subprocess.Popen([adb_path, "shell", "screenrecord", "--bit-rate", "2000000", "/sdcard/bug_record.mp4"])
+        
+        # Give it a moment to start and check if it failed immediately
+        time.sleep(1.0)
+        if record_process.poll() is not None:
+            record_process = None
+            return jsonify({"status": "error", "message": "Failed to start screen recording. Device might be disconnected or screenrecord not supported."}), 400
+            
         return jsonify({"status": "success", "message": "Screen recording started (touches visible)"})
     except Exception as e:
         return jsonify({"status": "error", "message": str(e)}), 500
@@ -473,6 +515,38 @@ def extract_crash():
         return jsonify({"status": "error", "message": "ADB timed out."}), 408
     except Exception as e:
         return jsonify({"status": "error", "message": str(e)}), 500
+
+@app.route('/api/health', methods=['GET'])
+def health_check():
+    target_os = request.args.get('os', 'android')
+    status_info = {
+        "os": target_os,
+        "connected": False,
+        "message": ""
+    }
+    
+    try:
+        if target_os == 'ios':
+            if sys.platform == 'win32':
+                status_info["message"] = "iOS not supported on Windows."
+            else:
+                res = subprocess.run(["idevice_id", "-l"], capture_output=True, text=True, timeout=5)
+                if res.returncode == 0 and res.stdout.strip():
+                    status_info["connected"] = True
+                    status_info["message"] = f"iOS device connected: {res.stdout.strip().splitlines()[0]}"
+                else:
+                    status_info["message"] = "No iOS device found or libimobiledevice is not installed."
+        else:
+            res = subprocess.run([adb_path, "get-state"], capture_output=True, text=True, timeout=5)
+            if res.returncode == 0 and res.stdout.strip() == "device":
+                status_info["connected"] = True
+                status_info["message"] = "Android device connected and authorized."
+            else:
+                status_info["message"] = res.stderr.strip() or res.stdout.strip() or "No Android device connected."
+    except Exception as e:
+        status_info["message"] = f"Error checking connection: {str(e)}"
+        
+    return jsonify(status_info)
 
 
 @app.route('/api/files/push', methods=['POST'])

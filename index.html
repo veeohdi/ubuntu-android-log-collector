@@ -201,6 +201,14 @@
                         <div class="tool-label">File Transfer</div>
                         <div class="tool-desc">Push/Pull files</div>
                     </button>
+                    <button class="tool-card glass" id="btn-health-check">
+                        <div class="glass-bg"></div>
+                        <div class="tool-icon">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>
+                        </div>
+                        <div class="tool-label">System Health</div>
+                        <div class="tool-desc">Check connection</div>
+                    </button>
 
                 </div>
             </div>
@@ -256,17 +264,53 @@
 
     <!-- Wireless Modal -->
     <div id="wireless-modal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="wireless-modal-title">
-        <div class="modal-content glass">
+        <div class="modal-content glass" style="max-width: 500px;">
             <div class="glass-bg"></div>
-            <h3 id="wireless-modal-title" style="margin-bottom: 0.5rem;">Wireless Connect</h3>
-            <p class="help-text" style="margin-bottom: 1rem;">Enter the device IP address (e.g., 192.168.1.55 or 192.168.1.55:5555)</p>
-            <div class="form-group" style="margin-bottom: 1rem;">
-                <input type="text" id="wireless-ip" aria-label="Device IP address" placeholder="192.168..." value="192.168." style="width: 100%; padding: 0.75rem; border-radius: 6px; background: rgba(0,0,0,0.2); border: 1px solid var(--border-default); color: var(--text-primary); font-family: monospace;">
+            <div class="modal-header">
+                <h3 id="wireless-modal-title">Wireless Setup</h3>
+                <button class="btn-close" id="btn-wireless-close" aria-label="Close modal">&times;</button>
             </div>
-            <div style="display: flex; gap: 0.5rem; justify-content: flex-end;">
-                <button class="btn btn-outline" id="btn-wireless-cancel">Cancel</button>
-                <button class="btn btn-danger" id="btn-wireless-disconnect" style="margin-left: auto;">Disconnect All</button>
-                <button class="btn btn-primary" id="btn-wireless-connect">Connect</button>
+            <div class="modal-body">
+                <div style="display: flex; gap: 10px; margin-bottom: 1rem;">
+                    <button class="btn btn-primary" id="tab-wireless-connect" style="flex:1;">Connect</button>
+                    <button class="btn btn-outline" id="tab-wireless-pair" style="flex:1;">Pair (11+)</button>
+                    <button class="btn btn-outline" id="tab-wireless-usb" style="flex:1;">USB (≤10)</button>
+                </div>
+                
+                <!-- Connect Section -->
+                <div id="wireless-connect-section">
+                    <p class="help-text" style="margin-bottom: 1rem;">Enter your paired device's IP address and Port.</p>
+                    <div class="form-group" style="margin-bottom: 1rem;">
+                        <input type="text" id="wireless-ip" aria-label="Device IP address" placeholder="192.168.1.55:5555" value="192.168." style="width: 100%; padding: 0.75rem; border-radius: 6px; background: rgba(0,0,0,0.2); border: 1px solid var(--border-default); color: var(--text-primary); font-family: monospace;">
+                    </div>
+                    <div style="display: flex; gap: 0.5rem; justify-content: flex-end;">
+                        <button class="btn btn-danger" id="btn-wireless-disconnect" style="margin-right: auto;">Disconnect All</button>
+                        <button class="btn btn-primary" id="btn-wireless-connect">Connect</button>
+                    </div>
+                </div>
+
+                <!-- Pair Section -->
+                <div id="wireless-pair-section" class="hidden">
+                    <p class="help-text" style="margin-bottom: 1rem;">Enter the Pairing IP:Port and Pairing Code from Developer Options > Wireless Debugging.</p>
+                    <div class="form-group" style="margin-bottom: 0.5rem;">
+                        <input type="text" id="pair-ip" placeholder="IP:Port (e.g. 192.168.1.55:40123)" style="width: 100%; padding: 0.75rem; border-radius: 6px; background: rgba(0,0,0,0.2); border: 1px solid var(--border-default); color: var(--text-primary); font-family: monospace;">
+                    </div>
+                    <div class="form-group" style="margin-bottom: 1rem;">
+                        <input type="text" id="pair-code" placeholder="6-digit Pairing Code" style="width: 100%; padding: 0.75rem; border-radius: 6px; background: rgba(0,0,0,0.2); border: 1px solid var(--border-default); color: var(--text-primary); font-family: monospace;">
+                    </div>
+                    <div style="display: flex; gap: 0.5rem; justify-content: flex-end;">
+                        <button class="btn btn-primary" id="btn-wireless-pair-submit">Pair Device</button>
+                    </div>
+                </div>
+
+                <!-- USB TCP Section -->
+                <div id="wireless-usb-section" class="hidden">
+                    <p class="help-text" style="margin-bottom: 1rem;">For Android 10 or older, you must connect via USB once to enable Wi-Fi mode. Click below to restart ADB in TCP mode.</p>
+                    <div style="display: flex; gap: 0.5rem; justify-content: center; margin-bottom: 1rem;">
+                        <button class="btn btn-primary" id="btn-wireless-tcpip" style="width: 100%;">Enable TCP Mode (USB Required)</button>
+                    </div>
+                    <p class="help-text" style="text-align: center; font-size: 0.8rem;">Once successful, unplug the USB and use the Connect tab.</p>
+                </div>
             </div>
         </div>
     </div>

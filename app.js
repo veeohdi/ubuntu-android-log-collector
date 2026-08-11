@@ -36,6 +36,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const btnRecordStart  = $('btn-record-start');
     const btnRecordStop   = $('btn-record-stop');
     const btnCrash        = $('btn-crash');
+    const btnHealthCheck  = $('btn-health-check');
     const advancedBadge   = $('advanced-badge');
 
     // ── State ────────────────────────────────────────
@@ -579,6 +580,30 @@ echo "Saved to ${filename}"
         }
     });
 
+    // ── System Health Check ─────────────────────────
+    if (btnHealthCheck) {
+        btnHealthCheck.addEventListener('click', async () => {
+            btnHealthCheck.disabled = true;
+            logToTerminal('Running System Health Check...', 'sys');
+            try {
+                const res = await fetch(`/api/health?os=${currentOS}`);
+                const data = await res.json();
+                if (data.connected) {
+                    logToTerminal(`Health Check Pass: ${data.message}`, 'success');
+                    showToast(data.message, 'success');
+                } else {
+                    logToTerminal(`Health Check Fail: ${data.message}`, 'error');
+                    showToast(data.message, 'error');
+                }
+            } catch(e) {
+                logToTerminal(`Health Check Error: ${e.message}`, 'error');
+                showToast('Server error during health check.', 'error');
+            } finally {
+                btnHealthCheck.disabled = false;
+            }
+        });
+    }
+
     // ── Advanced: Crash log ──────────────────────────
     btnCrash.addEventListener('click', async () => {
         btnCrash.disabled = true;
@@ -605,29 +630,63 @@ echo "Saved to ${filename}"
     // ── Advanced: Wireless Connect Modal ─────────────
     const btnWireless = document.getElementById('btn-wireless');
     const modalWireless = document.getElementById('wireless-modal');
-    const btnWirelessCancel = document.getElementById('btn-wireless-cancel');
-    const btnWirelessConnect = document.getElementById('btn-wireless-connect');
+    const btnWirelessClose = document.getElementById('btn-wireless-close');
+    
+    // Tabs and Sections
+    const tabConnect = document.getElementById('tab-wireless-connect');
+    const tabPair = document.getElementById('tab-wireless-pair');
+    const tabUsb = document.getElementById('tab-wireless-usb');
+    const secConnect = document.getElementById('wireless-connect-section');
+    const secPair = document.getElementById('wireless-pair-section');
+    const secUsb = document.getElementById('wireless-usb-section');
+
+    // Inputs & Buttons
     const inputWirelessIp = document.getElementById('wireless-ip');
+    const btnWirelessConnect = document.getElementById('btn-wireless-connect');
+    const btnWirelessDisconnect = document.getElementById('btn-wireless-disconnect');
+    
+    const inputPairIp = document.getElementById('pair-ip');
+    const inputPairCode = document.getElementById('pair-code');
+    const btnPairSubmit = document.getElementById('btn-wireless-pair-submit');
+    const btnTcpip = document.getElementById('btn-wireless-tcpip');
 
     if (btnWireless && modalWireless) {
+        // Tab logic
+        const switchTab = (activeTab, activeSec) => {
+            [tabConnect, tabPair, tabUsb].forEach(t => {
+                t.classList.remove('btn-primary');
+                t.classList.add('btn-outline');
+            });
+            activeTab.classList.remove('btn-outline');
+            activeTab.classList.add('btn-primary');
+            
+            [secConnect, secPair, secUsb].forEach(s => s.classList.add('hidden'));
+            activeSec.classList.remove('hidden');
+        };
+
+        tabConnect.addEventListener('click', () => switchTab(tabConnect, secConnect));
+        tabPair.addEventListener('click', () => switchTab(tabPair, secPair));
+        tabUsb.addEventListener('click', () => switchTab(tabUsb, secUsb));
+
+        // Open/Close
         btnWireless.addEventListener('click', () => {
             modalWireless.classList.remove('hidden');
+            switchTab(tabConnect, secConnect); // default tab
             inputWirelessIp.focus();
         });
 
         const closeWirelessModal = () => {
             modalWireless.classList.add('hidden');
         };
+        if (btnWirelessClose) btnWirelessClose.addEventListener('click', closeWirelessModal);
 
-        btnWirelessCancel.addEventListener('click', closeWirelessModal);
-
+        // Connect logic
         btnWirelessConnect.addEventListener('click', async () => {
             const ip = inputWirelessIp.value.trim();
             if (!ip || ip === '192.168.') {
                 showToast('Please enter a valid IP address', 'warn');
                 return;
             }
-            
             closeWirelessModal();
             btnWireless.disabled = true;
             logToTerminal(`> adb connect ${ip}`, 'sys');
@@ -649,7 +708,6 @@ echo "Saved to ${filename}"
             }
         });
 
-        const btnWirelessDisconnect = document.getElementById('btn-wireless-disconnect');
         if (btnWirelessDisconnect) {
             btnWirelessDisconnect.addEventListener('click', async () => {
                 closeWirelessModal();
@@ -670,6 +728,64 @@ echo "Saved to ${filename}"
                     showToast('Server error.', 'error');
                 } finally {
                     btnWireless.disabled = false;
+                }
+            });
+        }
+
+        // Pair Logic
+        if (btnPairSubmit) {
+            btnPairSubmit.addEventListener('click', async () => {
+                const ip = inputPairIp.value.trim();
+                const code = inputPairCode.value.trim();
+                if (!ip || !code) {
+                    showToast('IP/Port and Pairing Code are required', 'warn');
+                    return;
+                }
+                
+                btnPairSubmit.disabled = true;
+                logToTerminal(`> adb pair ${ip} ******`, 'sys');
+                try {
+                    const res = await fetch('/api/wireless/pair', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ ip, code }) });
+                    const data = await res.json();
+                    if (data.status === 'success') {
+                        logToTerminal(data.message, 'success');
+                        showToast(data.message, 'success');
+                        inputWirelessIp.value = ip.split(':')[0]; // Autofill IP for connect tab
+                        switchTab(tabConnect, secConnect); // jump back to connect
+                    } else {
+                        logToTerminal(`Pair Error: ${data.message}`, 'error');
+                        showToast(`Pairing failed: ${data.message}`, 'error');
+                    }
+                } catch (e) {
+                    logToTerminal(`Error: ${e.message}`, 'error');
+                    showToast('Server error.', 'error');
+                } finally {
+                    btnPairSubmit.disabled = false;
+                }
+            });
+        }
+
+        // TCP Logic
+        if (btnTcpip) {
+            btnTcpip.addEventListener('click', async () => {
+                btnTcpip.disabled = true;
+                logToTerminal(`> adb tcpip 5555`, 'sys');
+                try {
+                    const res = await fetch('/api/wireless/tcpip', { method: 'POST' });
+                    const data = await res.json();
+                    if (data.status === 'success') {
+                        logToTerminal(data.message, 'success');
+                        showToast(data.message, 'success');
+                        switchTab(tabConnect, secConnect);
+                    } else {
+                        logToTerminal(`TCP Mode Error: ${data.message}`, 'error');
+                        showToast(`TCP failed: ${data.message}`, 'error');
+                    }
+                } catch (e) {
+                    logToTerminal(`Error: ${e.message}`, 'error');
+                    showToast('Server error.', 'error');
+                } finally {
+                    btnTcpip.disabled = false;
                 }
             });
         }
