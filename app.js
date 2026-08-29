@@ -168,17 +168,25 @@ document.addEventListener('DOMContentLoaded', () => {
         lineCount.textContent = `${n} line${n !== 1 ? 's' : ''}`;
     }
 
+    function highlightText(rawText, term) {
+        if (!term) return escapeHtml(rawText);
+        const escapedTerm = term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        const regex = new RegExp(`(${escapedTerm})`, 'gi');
+        const parts = String(rawText).split(regex);
+        return parts.map(part => {
+            if (part.toLowerCase() === term.toLowerCase()) {
+                return `<mark>${escapeHtml(part)}</mark>`;
+            }
+            return escapeHtml(part);
+        }).join('');
+    }
+
     function logToTerminal(message, type = 'sys') {
-        const safe = escapeHtml(message);
         const div = document.createElement('div');
         div.className = `log-line`;
+        div.setAttribute('data-raw', message);
         
-        let innerContent = safe;
-        if (searchTerm && safe.toLowerCase().includes(searchTerm)) {
-            const regex = new RegExp(`(${searchTerm.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})`, 'gi');
-            innerContent = safe.replace(regex, '<mark>$1</mark>');
-        }
-        
+        const innerContent = highlightText(message, searchTerm);
         div.innerHTML = `<span class="${type}">${innerContent}</span>`;
         terminalOutput.appendChild(div);
 
@@ -221,22 +229,22 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // ── Live search ──────────────────────────────────
     searchInput.addEventListener('input', (e) => {
-        searchTerm = escapeHtml(e.target.value.toLowerCase().trim());
+        searchTerm = e.target.value.trim();
         searchClear.classList.toggle('hidden', !e.target.value);
 
         let hits = 0;
         for (const div of terminalOutput.children) {
-            // Re-render each line with/without highlight
             const typeSpan = div.querySelector('span');
-            const raw = typeSpan ? typeSpan.textContent : div.textContent;
+            const raw = div.getAttribute('data-raw') || (typeSpan ? typeSpan.textContent : div.textContent);
+            if (!div.hasAttribute('data-raw')) {
+                div.setAttribute('data-raw', raw);
+            }
             
-            let innerContent = escapeHtml(raw);
-            if (searchTerm && raw.toLowerCase().includes(searchTerm)) {
-                const regex = new RegExp(`(${searchTerm.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})`, 'gi');
-                innerContent = innerContent.replace(regex, '<mark>$1</mark>');
+            if (searchTerm && raw.toLowerCase().includes(searchTerm.toLowerCase())) {
                 hits++;
             }
             
+            const innerContent = highlightText(raw, searchTerm);
             if (typeSpan) {
                 typeSpan.innerHTML = innerContent;
             } else {
@@ -517,7 +525,11 @@ echo "Saved to ${filename}"
         const elapsed = Math.floor((Date.now() - recordStartTime) / 1000);
         const m = String(Math.floor(elapsed / 60)).padStart(2, '0');
         const s = String(elapsed % 60).padStart(2, '0');
-        recordTimerDesc.textContent = `${m}:${s} - Tap to stop`;
+        if (elapsed >= 180) {
+            recordTimerDesc.textContent = `${m}:${s} (3m max limit reached)`;
+        } else {
+            recordTimerDesc.textContent = `${m}:${s} - Tap to stop`;
+        }
     }
 
     function clearRecordTimer() {
@@ -771,7 +783,11 @@ echo "Saved to ${filename}"
                 btnTcpip.disabled = true;
                 logToTerminal(`> adb tcpip 5555`, 'sys');
                 try {
-                    const res = await fetch('/api/wireless/tcpip', { method: 'POST' });
+                    const res = await fetch('/api/wireless/tcpip', { 
+                        method: 'POST',
+                        headers: {'Content-Type': 'application/json'},
+                        body: JSON.stringify({})
+                    });
                     const data = await res.json();
                     if (data.status === 'success') {
                         logToTerminal(data.message, 'success');
@@ -1002,5 +1018,25 @@ echo "Saved to ${filename}"
         });
     }
 
+
+    // ── Heartbeat & Auto-Shutdown on Window Close ────
+    function sendHeartbeat() {
+        fetch('/api/heartbeat').catch(() => {});
+    }
+
+    // Immediate ping on load
+    sendHeartbeat();
+
+    // Ping every 2.5 seconds to keep server alive while tab is open
+    setInterval(sendHeartbeat, 2500);
+
+    // Notify server when tab is closing
+    window.addEventListener('pagehide', () => {
+        if (navigator.sendBeacon) {
+            navigator.sendBeacon('/api/tab_closed', '{}');
+        } else {
+            fetch('/api/tab_closed', { method: 'POST', keepalive: true }).catch(() => {});
+        }
+    });
 
 }); // end DOMContentLoaded

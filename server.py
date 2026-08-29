@@ -7,6 +7,8 @@ import time
 import datetime
 import shutil
 import tempfile
+import threading
+import queue
 import werkzeug.utils
 
 def check_dependencies():
@@ -36,9 +38,9 @@ def check_dependencies():
                 print(f"\n[!] Error during installation: {e}")
                 sys.exit(1)
         elif sys.platform == 'darwin':
-            # macOS: use pip3
+            # macOS: use pip3 with break-system-packages support
             try:
-                subprocess.run([sys.executable, "-m", "pip", "install", "flask"], check=True)
+                subprocess.run([sys.executable, "-m", "pip", "install", "flask", "--break-system-packages"], check=True)
                 print("\n[✓] Dependencies installed successfully! Restarting server...\n")
                 os.execv(sys.executable, ['python3'] + sys.argv)
             except Exception as e:
@@ -75,7 +77,129 @@ app = Flask(__name__)
 # Global state
 log_process = None
 log_file_handle = None
+log_thread = None
+log_stop_event = threading.Event()
+log_subscribers = []
+log_subscribers_lock = threading.Lock()
 record_process = None
+
+# Heartbeat & Auto-shutdown state
+server_start_time = time.time()
+last_heartbeat_time = time.time()
+has_client_connected = False
+heartbeat_lock = threading.Lock()
+
+INITIAL_LAUNCH_GRACE_SECONDS = 30.0  # Seconds to wait for initial browser launch
+DISCONNECT_TIMEOUT_SECONDS = 6.0     # Seconds without heartbeat before auto-shutdown
+
+def shutdown_server():
+    """Cleanly clean up subprocesses and exit the server process."""
+    global log_process, log_file_handle, record_process
+    print("\n[!] Browser window closed. Shutting down OmniLog server...")
+    
+    # Clean up logcat / sys logging
+    try:
+        log_stop_event.set()
+        if log_process:
+            try:
+                log_process.terminate()
+            except Exception:
+                pass
+        if log_file_handle and not log_file_handle.closed:
+            try:
+                log_file_handle.close()
+            except Exception:
+                pass
+    except Exception:
+        pass
+        
+    # Clean up screen recording if running
+    try:
+        if record_process:
+            subprocess.run([adb_path, "shell", "pkill", "-2", "screenrecord"], timeout=3, capture_output=True)
+            try:
+                record_process.terminate()
+            except Exception:
+                pass
+    except Exception:
+        pass
+
+    # Exit process
+    os._exit(0)
+
+def watchdog_worker():
+    """Background monitor that triggers shutdown when no browser tabs are active."""
+    global last_heartbeat_time, has_client_connected
+    while True:
+        time.sleep(1.0)
+        now = time.time()
+        
+        with heartbeat_lock:
+            connected = has_client_connected
+            last_ping = last_heartbeat_time
+            
+        if connected:
+            # Browser has connected. Check if connection has lapsed.
+            if now - last_ping > DISCONNECT_TIMEOUT_SECONDS:
+                shutdown_server()
+                break
+        else:
+            # Browser hasn't connected yet. Check initial launch timeout.
+            if now - server_start_time > INITIAL_LAUNCH_GRACE_SECONDS:
+                print("\n[!] No browser connected within initial startup window. Shutting down...")
+                shutdown_server()
+                break
+
+def start_watchdog():
+    t = threading.Thread(target=watchdog_worker, daemon=True)
+    t.start()
+
+# Start background watchdog on server initialization
+start_watchdog()
+
+def log_reader_worker(proc, file_handle, stop_event):
+    """
+    Background worker that continuously drains the subprocess stdout,
+    writes directly to disk, and broadcasts to active SSE client queues.
+    """
+    try:
+        for raw_line in iter(proc.stdout.readline, ''):
+            if not raw_line and proc.poll() is not None:
+                break
+            
+            # Persist to disk
+            if file_handle and not file_handle.closed:
+                try:
+                    file_handle.write(raw_line)
+                    file_handle.flush()
+                except Exception:
+                    pass
+            
+            clean_line = raw_line.rstrip('\r\n')
+            if clean_line:
+                with log_subscribers_lock:
+                    for q in list(log_subscribers):
+                        try:
+                            q.put_nowait(clean_line)
+                        except queue.Full:
+                            pass
+            
+            if stop_event.is_set():
+                break
+    except Exception as e:
+        print(f"[!] Error in background log reader: {e}")
+    finally:
+        if file_handle and not file_handle.closed:
+            try:
+                file_handle.close()
+            except Exception:
+                pass
+        with log_subscribers_lock:
+            for q in list(log_subscribers):
+                try:
+                    q.put_nowait(None)
+                except Exception:
+                    pass
 
 # ─────────────────────────────────────────────
 # Security: path traversal protection
@@ -151,7 +275,7 @@ adb_path = get_adb_path()
 # ─────────────────────────────────────────────
 # ADB device check
 # ─────────────────────────────────────────────
-_SAFE_PATH_RE = re.compile(r'^[a-zA-Z0-9/_\-.]+$')
+_SAFE_PATH_RE = re.compile(r'^[a-zA-Z0-9/_\-. ]+$')
 
 def check_adb_status():
     """Verify an ADB device is connected. Raises RuntimeError if not."""
@@ -170,13 +294,34 @@ def check_adb_status():
 @app.before_request
 def require_json():
     if request.path.startswith('/api/') and request.method == 'POST':
-        if request.path == '/api/files/push':
+        if request.path in ('/api/files/push', '/api/tab_closed', '/api/heartbeat'):
             return
-        if not request.is_json:
-            return jsonify({"status": "error", "message": "Content-Type must be application/json"}), 415
+        if request.content_length and request.content_length > 0:
+            if not request.is_json:
+                return jsonify({"status": "error", "message": "Content-Type must be application/json"}), 415
+
+@app.route('/api/heartbeat', methods=['GET', 'POST'])
+def api_heartbeat():
+    global last_heartbeat_time, has_client_connected
+    with heartbeat_lock:
+        last_heartbeat_time = time.time()
+        has_client_connected = True
+    return jsonify({"status": "ok", "time": last_heartbeat_time})
+
+@app.route('/api/tab_closed', methods=['POST'])
+def api_tab_closed():
+    global last_heartbeat_time
+    with heartbeat_lock:
+        # Accelerate shutdown when tab explicitly closes
+        last_heartbeat_time = time.time() - (DISCONNECT_TIMEOUT_SECONDS - 2.0)
+    return jsonify({"status": "ok"})
 
 @app.route('/')
 def index():
+    global last_heartbeat_time, has_client_connected
+    with heartbeat_lock:
+        last_heartbeat_time = time.time()
+        has_client_connected = True
     return send_from_directory('.', 'index.html')
 
 @app.route('/<path:path>')
@@ -273,7 +418,7 @@ def wireless_pair():
 
 @app.route('/api/start', methods=['POST'])
 def start_logging():
-    global log_process, log_file_handle
+    global log_process, log_file_handle, log_thread, log_stop_event
     data = request.json or {}
     raw_filename = data.get('filename', 'bug_log.txt')
     target_os = data.get('os', 'android')
@@ -287,19 +432,26 @@ def start_logging():
         return jsonify({"status": "error", "message": str(e)}), 400
     
     # If already running, clean up first
+    log_stop_event.set()
     if log_process:
         try:
             log_process.terminate()
             log_process.wait(timeout=3)
-        except:
+        except Exception:
             pass
         log_process = None
+    if log_thread and log_thread.is_alive():
+        log_thread.join(timeout=2)
+        log_thread = None
     if log_file_handle and not log_file_handle.closed:
-        log_file_handle.close()
+        try:
+            log_file_handle.close()
+        except Exception:
+            pass
         log_file_handle = None
             
     try:
-        log_file_handle = open(filepath, 'w')
+        log_file_handle = open(filepath, 'w', encoding='utf-8', errors='replace')
         
         if target_os == 'ios':
             cmd = ["idevicesyslog"]
@@ -315,6 +467,15 @@ def start_logging():
             text=True,
             bufsize=1
         )
+        
+        log_stop_event.clear()
+        log_thread = threading.Thread(
+            target=log_reader_worker,
+            args=(log_process, log_file_handle, log_stop_event),
+            daemon=True
+        )
+        log_thread.start()
+        
         return jsonify({"status": "success", "filepath": filepath})
     except FileNotFoundError as e:
         return jsonify({"status": "error", "message": f"Command not found: {e.filename}. Is the tool installed?"}), 500
@@ -324,38 +485,33 @@ def start_logging():
 @app.route('/api/stream')
 def stream_logs():
     def generate():
-        global log_process, log_file_handle
-        time.sleep(0.3)  # Allow process to start
-        
-        if not log_process:
-            yield "data: [SYS] No log process found.\n\n"
-            return
+        client_queue = queue.Queue(maxsize=2000)
+        with log_subscribers_lock:
+            log_subscribers.append(client_queue)
             
         try:
-            while True:
-                # Check if process has exited
-                if log_process.poll() is not None:
-                    yield "data: [SYS] Log process ended.\n\n"
-                    break
+            time.sleep(0.1)
+            if not log_process or log_process.poll() is not None:
+                yield "data: [SYS] No active log process.\n\n"
+                return
 
-                line = log_process.stdout.readline()
-                if not line:
-                    # Yield a heartbeat comment to keep SSE alive, then loop
+            while True:
+                try:
+                    line = client_queue.get(timeout=1.0)
+                    if line is None:
+                        yield "data: [SYS] Log process ended.\n\n"
+                        break
+                    yield f"data: {line}\n\n"
+                except queue.Empty:
+                    # Heartbeat comment to keep SSE connection alive
+                    if log_process and log_process.poll() is not None:
+                        yield "data: [SYS] Log process ended.\n\n"
+                        break
                     yield ": heartbeat\n\n"
-                    time.sleep(0.1)
-                    continue
-                
-                # Write to local file
-                if log_file_handle and not log_file_handle.closed:
-                    log_file_handle.write(line)
-                    log_file_handle.flush()
-                
-                clean_line = line.rstrip('\n\r')
-                if clean_line:
-                    yield f"data: {clean_line}\n\n"
-                    
-        except Exception as e:
-            yield f"data: [SYS] Stream error: {str(e)}\n\n"
+        finally:
+            with log_subscribers_lock:
+                if client_queue in log_subscribers:
+                    log_subscribers.remove(client_queue)
             
     return Response(
         generate(),
@@ -368,19 +524,26 @@ def stream_logs():
 
 @app.route('/api/stop', methods=['POST'])
 def stop_logging():
-    global log_process, log_file_handle
+    global log_process, log_file_handle, log_thread
+    log_stop_event.set()
     if log_process:
         try:
             log_process.terminate()
-            log_process.wait(timeout=5)
-        except:
+            log_process.wait(timeout=3)
+        except Exception:
             try:
                 log_process.kill()
-            except:
+            except Exception:
                 pass
         log_process = None
+    if log_thread and log_thread.is_alive():
+        log_thread.join(timeout=2)
+        log_thread = None
     if log_file_handle and not log_file_handle.closed:
-        log_file_handle.close()
+        try:
+            log_file_handle.close()
+        except Exception:
+            pass
         log_file_handle = None
     return jsonify({"status": "success", "message": "Log collection stopped."})
 
@@ -454,15 +617,32 @@ def stop_record():
     if target_os == 'ios':
         return jsonify({"status": "error", "message": "Not supported on iOS"}), 400
         
-    if not record_process or record_process.poll() is not None:
+    has_remote_recording = False
+    try:
+        chk = subprocess.run([adb_path, "shell", "pidof", "screenrecord"], capture_output=True, text=True, timeout=3)
+        if chk.returncode == 0 and chk.stdout.strip():
+            has_remote_recording = True
+    except Exception:
+        pass
+
+    if not record_process and not has_remote_recording:
         return jsonify({"status": "error", "message": "No recording in progress"}), 400
         
     try:
-        record_process.terminate()
-        record_process.wait(timeout=5)
-    except:
+        # Signal remote screenrecord process with SIGINT (2) to cleanly finalize MP4 container
+        subprocess.run([adb_path, "shell", "pkill", "-2", "screenrecord"], timeout=5, capture_output=True)
+    except Exception:
         pass
-    record_process = None
+        
+    if record_process:
+        try:
+            record_process.wait(timeout=4)
+        except Exception:
+            try:
+                record_process.terminate()
+            except Exception:
+                pass
+        record_process = None
     
     session_name = data.get('filename', 'bug_log')
     try:
@@ -471,9 +651,9 @@ def stop_record():
         return jsonify({"status": "error", "message": str(e)}), 400
     
     try:
-        time.sleep(1.5)  # Give device a moment to finalize the mp4
+        time.sleep(1.0)  # Allow device a moment to finalize and flush MP4 index
         res = subprocess.run([adb_path, "pull", "/sdcard/bug_record.mp4", filepath], capture_output=True, text=True, timeout=30)
-        subprocess.run([adb_path, "shell", "rm", "/sdcard/bug_record.mp4"], timeout=5)
+        subprocess.run([adb_path, "shell", "rm", "-f", "/sdcard/bug_record.mp4"], timeout=5, capture_output=True)
         # Disable touch indicators after stopping
         subprocess.run(
             [adb_path, "shell", "settings", "put", "system", "show_touches", "0"],
@@ -506,7 +686,7 @@ def extract_crash():
         if res.returncode == 0:
             if not res.stdout.strip():
                 return jsonify({"status": "error", "message": "No crash logs found on device."}), 404
-            with open(filepath, 'w') as f:
+            with open(filepath, 'w', encoding='utf-8', errors='replace') as f:
                 f.write(res.stdout)
             return jsonify({"status": "success", "message": f"Saved {os.path.basename(filepath)} to collected_data/{session_name}/"})
         else:
@@ -559,10 +739,15 @@ def api_files_push():
     if 'file' not in request.files:
         return jsonify({"status": "error", "message": "No file part"}), 400
     file = request.files['file']
-    if file.filename == '':
+    if not file or file.filename == '':
         return jsonify({"status": "error", "message": "No selected file"}), 400
     
-    filename = werkzeug.utils.secure_filename(file.filename)
+    raw_filename = os.path.basename(file.filename)
+    filename = werkzeug.utils.secure_filename(raw_filename)
+    if not filename:
+        ext = os.path.splitext(raw_filename)[1] or ".bin"
+        filename = f"upload_{int(time.time())}{ext}"
+        
     tmp_path = os.path.join(tempfile.gettempdir(), filename)
     file.save(tmp_path)
     
@@ -575,7 +760,10 @@ def api_files_push():
         return jsonify({"status": "error", "message": str(e)}), 500
     finally:
         if os.path.exists(tmp_path):
-            os.remove(tmp_path)
+            try:
+                os.remove(tmp_path)
+            except Exception:
+                pass
 
 @app.route('/api/files/list', methods=['POST'])
 def api_files_list():
@@ -586,7 +774,7 @@ def api_files_list():
         
     data = request.json or {}
     path = data.get('path', '/sdcard/Download/')
-    # I3: Sanitize path to prevent shell injection
+    # Sanitize path to prevent shell injection while allowing spaces
     if not _SAFE_PATH_RE.match(path):
         return jsonify({"status": "error", "message": "Invalid path characters"}), 400
     try:
@@ -602,7 +790,7 @@ def api_files_list():
             
         return jsonify({"status": "success", "files": parsed_files, "path": path})
     except subprocess.CalledProcessError as e:
-        return jsonify({"status": "error", "message": f"List failed: {e.stderr}"}), 500
+        return jsonify({"status": "error", "message": f"List failed: {e.stderr.strip()}"}), 500
     except Exception as e:
         return jsonify({"status": "error", "message": str(e)}), 500
 
@@ -616,10 +804,8 @@ def api_files_pull():
     path = request.args.get('path')
     if not path:
         abort(400, "Missing path parameter")
-    # I3: Sanitize path
     if not _SAFE_PATH_RE.match(path):
         abort(400, "Invalid path characters")
-    # I2: Strip trailing slashes to avoid empty filename
     path = path.rstrip('/')
     filename = path.split('/')[-1]
     if not filename:
@@ -649,4 +835,12 @@ if __name__ == '__main__':
     print("  Starting server on http://127.0.0.1:8085")
     print("  Press Ctrl+C to quit.")
     print("=====================================================")
-    app.run(host='127.0.0.1', port=8085, threaded=True, debug=False)
+    try:
+        app.run(host='127.0.0.1', port=8085, threaded=True, debug=False)
+    except OSError as e:
+        if "Address already in use" in str(e) or e.errno == 98:
+            print("\n[!] Error: Port 8085 is already in use by another process.")
+            print("    Please close the existing OmniLog server or kill the process using port 8085.")
+        else:
+            print(f"\n[!] Server error: {e}")
+        sys.exit(1)
