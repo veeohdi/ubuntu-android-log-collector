@@ -10,6 +10,6 @@ if %errorlevel% neq 0 (
 echo Starting the OmniLog Web Server...
 echo Keep this window open. Press Ctrl+C or close this window to stop.
 echo.
-start "" cmd /c "timeout /t 2 /nobreak >nul && start http://127.0.0.1:8085"
+start "" cmd /c "python wait_for_server.py && start http://127.0.0.1:8085"
 python server.py
 pause

@@ -12,10 +12,12 @@ if ! command -v python3 &> /dev/null; then
 fi
 
 echo "Installing Flask backend dependencies..."
-# On Ubuntu, installing globally via pip can break system packages.
-# The safest approach is installing the distro's flask package.
-sudo apt update
-sudo apt install -y python3-flask
+# Use pip (with --break-system-packages, since Ubuntu blocks bare global pip
+# installs) rather than the distro flask package — this keeps the installer
+# working the same way on any Linux distro, not just Debian/Ubuntu, and
+# matches the fallback server.py now uses on its own if Flask is missing.
+python3 -m pip --version >/dev/null 2>&1 || python3 -m ensurepip --upgrade >/dev/null 2>&1
+python3 -m pip install flask --break-system-packages
 
 APP_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 DESKTOP_FILE="$HOME/.local/share/applications/omnilog.desktop"

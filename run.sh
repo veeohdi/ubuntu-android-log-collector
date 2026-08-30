@@ -15,8 +15,10 @@ cd "$(dirname "$0")" || exit 1
 python3 server.py &
 SERVER_PID=$!
 
-# Wait a moment to let the server start up
-sleep 1.5
+# Wait for the server to actually be ready instead of guessing with a fixed
+# sleep — the first run may need to install Flask, which can take much
+# longer than a second or two.
+python3 wait_for_server.py
 
 # Open the default web browser (Ubuntu/Linux/Mac)
 if command -v xdg-open &> /dev/null; then

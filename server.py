@@ -9,6 +9,7 @@ import shutil
 import tempfile
 import threading
 import queue
+import uuid
 import werkzeug.utils
 
 def check_dependencies():
@@ -47,24 +48,16 @@ def check_dependencies():
                 print(f"\n[!] Error during installation: {e}")
                 sys.exit(1)
         else:
-            # Linux: use apt-get
-            print("You may be prompted for your password to authorize the installation.\n")
-
-            install_commands = ["apt-get install -y python3-flask"]
-            full_command = "apt-get update && " + " && ".join(install_commands)
-            if shutil.which("pkexec"):
-                cmd = ["pkexec", "bash", "-c", full_command]
-            else:
-                cmd = ["sudo", "bash", "-c", full_command]
+            # Linux: use pip rather than a distro package manager. apt-get only
+            # works on Debian/Ubuntu; pip works the same way on Fedora, Arch,
+            # openSUSE, etc., and matches what we already do on macOS.
             try:
-                res = subprocess.run(cmd)
-                if res.returncode != 0:
-                    print("\n[!] Failed to install dependencies. You may need to install them manually.")
-                    sys.exit(1)
+                subprocess.run([sys.executable, "-m", "pip", "install", "flask", "--break-system-packages"], check=True)
                 print("\n[✓] Dependencies installed successfully! Restarting server...\n")
                 os.execv(sys.executable, ['python3'] + sys.argv)
             except Exception as e:
                 print(f"\n[!] Error during installation: {e}")
+                print("    Try installing Flask manually, e.g.: pip3 install flask --break-system-packages")
                 sys.exit(1)
 
 # Check and install Flask before importing it
@@ -82,6 +75,7 @@ log_stop_event = threading.Event()
 log_subscribers = []
 log_subscribers_lock = threading.Lock()
 record_process = None
+record_device_serial = None  # device targeted by the in-progress recording, if any
 
 # Heartbeat & Auto-shutdown state
 server_start_time = time.time()
@@ -90,11 +84,18 @@ has_client_connected = False
 heartbeat_lock = threading.Lock()
 
 INITIAL_LAUNCH_GRACE_SECONDS = 30.0  # Seconds to wait for initial browser launch
-DISCONNECT_TIMEOUT_SECONDS = 6.0     # Seconds without heartbeat before auto-shutdown
+# Seconds without a heartbeat before we treat the browser as gone and auto-shutdown.
+# Kept generous on purpose: browsers throttle timers in backgrounded tabs (Chrome's
+# "intensive throttling" can drop a repeating setInterval to about once a minute
+# after ~5 minutes hidden), and a QA tester alt-tabbing to the device mid-capture
+# shouldn't have their session killed. A real tab close is handled immediately and
+# separately via /api/tab_closed (see api_tab_closed below), so this timeout only
+# has to cover "the tab is still open but throttled/idle", not "the tab closed".
+DISCONNECT_TIMEOUT_SECONDS = 90.0
 
 def shutdown_server():
     """Cleanly clean up subprocesses and exit the server process."""
-    global log_process, log_file_handle, record_process
+    global log_process, log_file_handle, record_process, record_device_serial
     print("\n[!] Browser window closed. Shutting down OmniLog server...")
     
     # Clean up logcat / sys logging
@@ -116,7 +117,7 @@ def shutdown_server():
     # Clean up screen recording if running
     try:
         if record_process:
-            subprocess.run([adb_path, "shell", "pkill", "-2", "screenrecord"], timeout=3, capture_output=True)
+            subprocess.run(build_adb_cmd(record_device_serial, "shell", "pkill", "-2", "screenrecord"), timeout=3, capture_output=True)
             try:
                 record_process.terminate()
             except Exception:
@@ -272,15 +273,28 @@ def get_adb_path():
 
 adb_path = get_adb_path()
 
+def build_adb_cmd(serial, *args):
+    """
+    Build an adb argv list, optionally targeting one device via -s <serial>.
+    Without this, every adb call implicitly targets "the" device and fails
+    with "error: more than one device/emulator" as soon as a tester has two
+    devices or an emulator connected at once.
+    """
+    cmd = [adb_path]
+    if serial:
+        cmd.extend(["-s", serial])
+    cmd.extend(args)
+    return cmd
+
 # ─────────────────────────────────────────────
 # ADB device check
 # ─────────────────────────────────────────────
 _SAFE_PATH_RE = re.compile(r'^[a-zA-Z0-9/_\-. ]+$')
 
-def check_adb_status():
+def check_adb_status(serial=None):
     """Verify an ADB device is connected. Raises RuntimeError if not."""
     try:
-        res = subprocess.run([adb_path, "get-state"], capture_output=True, text=True, timeout=5)
+        res = subprocess.run(build_adb_cmd(serial, "get-state"), capture_output=True, text=True, timeout=5)
         if res.returncode != 0 or "device" not in res.stdout:
             raise RuntimeError("No ADB device connected. Please connect a device and try again.")
     except FileNotFoundError:
@@ -308,6 +322,32 @@ def api_heartbeat():
         has_client_connected = True
     return jsonify({"status": "ok", "time": last_heartbeat_time})
 
+@app.route('/api/devices', methods=['GET'])
+def list_devices():
+    """List connected Android devices/emulators so the UI can offer a picker
+    when more than one is attached (adb otherwise just errors out with
+    "more than one device/emulator" on every command)."""
+    try:
+        res = subprocess.run([adb_path, "devices", "-l"], capture_output=True, text=True, timeout=5)
+    except Exception as e:
+        return jsonify({"status": "error", "message": str(e), "devices": []}), 500
+
+    devices = []
+    for line in res.stdout.splitlines()[1:]:  # first line is "List of devices attached"
+        line = line.strip()
+        if not line:
+            continue
+        parts = line.split()
+        if len(parts) < 2:
+            continue
+        serial, state = parts[0], parts[1]
+        if state != "device":
+            continue  # skip "unauthorized" / "offline" entries — they can't be targeted yet
+        model = next((p.split(':', 1)[1] for p in parts[2:] if p.startswith("model:")), "")
+        devices.append({"serial": serial, "model": model})
+
+    return jsonify({"status": "success", "devices": devices})
+
 @app.route('/api/tab_closed', methods=['POST'])
 def api_tab_closed():
     global last_heartbeat_time
@@ -333,14 +373,15 @@ def static_files(path):
 
 @app.route('/api/clear', methods=['POST'])
 def clear_logs():
-    data = request.json or {}
+    data = request.get_json(silent=True) or {}
     target_os = data.get('os', 'android')
+    serial = data.get('device') or None
     
     if target_os == 'ios':
         return jsonify({"status": "success", "message": "iOS does not require manual clearing."})
         
     try:
-        res = subprocess.run([adb_path, "logcat", "-c"], capture_output=True, text=True, timeout=10)
+        res = subprocess.run(build_adb_cmd(serial, "logcat", "-c"), capture_output=True, text=True, timeout=10)
         if res.returncode == 0:
             return jsonify({"status": "success", "message": "Logs cleared successfully."})
         else:
@@ -352,7 +393,7 @@ def clear_logs():
 
 @app.route('/api/connect_wireless', methods=['POST'])
 def connect_wireless():
-    data = request.json or {}
+    data = request.get_json(silent=True) or {}
     ip = data.get('ip', '').strip()
     if not ip:
         return jsonify({"status": "error", "message": "IP address is required"}), 400
@@ -383,8 +424,10 @@ def disconnect_wireless():
 
 @app.route('/api/wireless/tcpip', methods=['POST'])
 def wireless_tcpip():
+    data = request.get_json(silent=True) or {}
+    serial = data.get('device') or None
     try:
-        res = subprocess.run([adb_path, "tcpip", "5555"], capture_output=True, text=True, timeout=10)
+        res = subprocess.run(build_adb_cmd(serial, "tcpip", "5555"), capture_output=True, text=True, timeout=10)
         output = res.stdout.strip() or res.stderr.strip()
         if res.returncode == 0:
             return jsonify({"status": "success", "message": "ADB restarted in TCP mode. You can now unplug your USB cable."})
@@ -397,7 +440,7 @@ def wireless_tcpip():
 
 @app.route('/api/wireless/pair', methods=['POST'])
 def wireless_pair():
-    data = request.json or {}
+    data = request.get_json(silent=True) or {}
     ip = data.get('ip', '').strip()
     code = data.get('code', '').strip()
     
@@ -419,10 +462,11 @@ def wireless_pair():
 @app.route('/api/start', methods=['POST'])
 def start_logging():
     global log_process, log_file_handle, log_thread, log_stop_event
-    data = request.json or {}
+    data = request.get_json(silent=True) or {}
     raw_filename = data.get('filename', 'bug_log.txt')
     target_os = data.get('os', 'android')
     app_filter = data.get('app_filter', '').strip()
+    serial = data.get('device') or None
     
     # Sanitize filename and build safe path
     session_name = raw_filename
@@ -456,7 +500,7 @@ def start_logging():
         if target_os == 'ios':
             cmd = ["idevicesyslog"]
         else:
-            cmd = [adb_path, "logcat", "-v", "threadtime"]
+            cmd = build_adb_cmd(serial, "logcat", "-v", "threadtime")
             if app_filter:
                 cmd.extend(["-e", app_filter])
             
@@ -549,9 +593,10 @@ def stop_logging():
 
 @app.route('/api/screenshot', methods=['POST'])
 def take_screenshot():
-    data = request.json or {}
+    data = request.get_json(silent=True) or {}
     target_os = data.get('os', 'android')
     session_name = data.get('filename', 'bug_log')
+    serial = data.get('device') or None
     try:
         filepath = get_session_path(session_name, "[image]", ".png")
     except ValueError as e:
@@ -564,7 +609,7 @@ def take_screenshot():
                 return jsonify({"status": "error", "message": res.stderr.strip() or "Screenshot failed"}), 400
         else:
             with open(filepath, 'wb') as f:
-                res = subprocess.run([adb_path, "exec-out", "screencap", "-p"], stdout=f, stderr=subprocess.PIPE, timeout=10)
+                res = subprocess.run(build_adb_cmd(serial, "exec-out", "screencap", "-p"), stdout=f, stderr=subprocess.PIPE, timeout=10)
             if res.returncode != 0:
                 # Clean up empty/broken file
                 if os.path.exists(filepath):
@@ -580,9 +625,10 @@ def take_screenshot():
 
 @app.route('/api/record/start', methods=['POST'])
 def start_record():
-    global record_process
-    data = request.json or {}
+    global record_process, record_device_serial
+    data = request.get_json(silent=True) or {}
     target_os = data.get('os', 'android')
+    serial = data.get('device') or None
     if target_os == 'ios':
         return jsonify({"status": "error", "message": "Screen recording not supported on iOS via this tool"}), 400
         
@@ -592,17 +638,19 @@ def start_record():
     try:
         # Enable touch indicators — try both methods for broad Android compatibility
         subprocess.run(
-            [adb_path, "shell", "settings", "put", "system", "show_touches", "1"],
+            build_adb_cmd(serial, "shell", "settings", "put", "system", "show_touches", "1"),
             timeout=5, capture_output=True
         )
         # Small pause to let the setting propagate before recording starts
         time.sleep(0.5)
-        record_process = subprocess.Popen([adb_path, "shell", "screenrecord", "--bit-rate", "2000000", "/sdcard/bug_record.mp4"])
+        record_process = subprocess.Popen(build_adb_cmd(serial, "shell", "screenrecord", "--bit-rate", "2000000", "/sdcard/bug_record.mp4"))
+        record_device_serial = serial
         
         # Give it a moment to start and check if it failed immediately
         time.sleep(1.0)
         if record_process.poll() is not None:
             record_process = None
+            record_device_serial = None
             return jsonify({"status": "error", "message": "Failed to start screen recording. Device might be disconnected or screenrecord not supported."}), 400
             
         return jsonify({"status": "success", "message": "Screen recording started (touches visible)"})
@@ -611,15 +659,18 @@ def start_record():
 
 @app.route('/api/record/stop', methods=['POST'])
 def stop_record():
-    global record_process
-    data = request.json or {}
+    global record_process, record_device_serial
+    data = request.get_json(silent=True) or {}
     target_os = data.get('os', 'android')
+    # Prefer the device the recording was actually started on; fall back to
+    # whatever the client currently has selected (e.g. server was restarted).
+    serial = record_device_serial or data.get('device') or None
     if target_os == 'ios':
         return jsonify({"status": "error", "message": "Not supported on iOS"}), 400
         
     has_remote_recording = False
     try:
-        chk = subprocess.run([adb_path, "shell", "pidof", "screenrecord"], capture_output=True, text=True, timeout=3)
+        chk = subprocess.run(build_adb_cmd(serial, "shell", "pidof", "screenrecord"), capture_output=True, text=True, timeout=3)
         if chk.returncode == 0 and chk.stdout.strip():
             has_remote_recording = True
     except Exception:
@@ -630,7 +681,7 @@ def stop_record():
         
     try:
         # Signal remote screenrecord process with SIGINT (2) to cleanly finalize MP4 container
-        subprocess.run([adb_path, "shell", "pkill", "-2", "screenrecord"], timeout=5, capture_output=True)
+        subprocess.run(build_adb_cmd(serial, "shell", "pkill", "-2", "screenrecord"), timeout=5, capture_output=True)
     except Exception:
         pass
         
@@ -643,6 +694,7 @@ def stop_record():
             except Exception:
                 pass
         record_process = None
+    record_device_serial = None
     
     session_name = data.get('filename', 'bug_log')
     try:
@@ -652,11 +704,11 @@ def stop_record():
     
     try:
         time.sleep(1.0)  # Allow device a moment to finalize and flush MP4 index
-        res = subprocess.run([adb_path, "pull", "/sdcard/bug_record.mp4", filepath], capture_output=True, text=True, timeout=30)
-        subprocess.run([adb_path, "shell", "rm", "-f", "/sdcard/bug_record.mp4"], timeout=5, capture_output=True)
+        res = subprocess.run(build_adb_cmd(serial, "pull", "/sdcard/bug_record.mp4", filepath), capture_output=True, text=True, timeout=30)
+        subprocess.run(build_adb_cmd(serial, "shell", "rm", "-f", "/sdcard/bug_record.mp4"), timeout=5, capture_output=True)
         # Disable touch indicators after stopping
         subprocess.run(
-            [adb_path, "shell", "settings", "put", "system", "show_touches", "0"],
+            build_adb_cmd(serial, "shell", "settings", "put", "system", "show_touches", "0"),
             timeout=5, capture_output=True
         )
         if res.returncode == 0:
@@ -670,11 +722,12 @@ def stop_record():
 
 @app.route('/api/crash', methods=['POST'])
 def extract_crash():
-    data = request.json or {}
+    data = request.get_json(silent=True) or {}
     target_os = data.get('os', 'android')
     if target_os == 'ios':
         return jsonify({"status": "error", "message": "Not supported on iOS via this tool"}), 400
         
+    serial = data.get('device') or None
     session_name = data.get('filename', 'bug_log')
     try:
         filepath = get_session_path(session_name, "[crash]", ".txt")
@@ -682,7 +735,7 @@ def extract_crash():
         return jsonify({"status": "error", "message": str(e)}), 400
     
     try:
-        res = subprocess.run([adb_path, "logcat", "-b", "crash", "-d"], capture_output=True, text=True, timeout=10)
+        res = subprocess.run(build_adb_cmd(serial, "logcat", "-b", "crash", "-d"), capture_output=True, text=True, timeout=10)
         if res.returncode == 0:
             if not res.stdout.strip():
                 return jsonify({"status": "error", "message": "No crash logs found on device."}), 404
@@ -699,6 +752,7 @@ def extract_crash():
 @app.route('/api/health', methods=['GET'])
 def health_check():
     target_os = request.args.get('os', 'android')
+    serial = request.args.get('device') or None
     status_info = {
         "os": target_os,
         "connected": False,
@@ -717,7 +771,7 @@ def health_check():
                 else:
                     status_info["message"] = "No iOS device found or libimobiledevice is not installed."
         else:
-            res = subprocess.run([adb_path, "get-state"], capture_output=True, text=True, timeout=5)
+            res = subprocess.run(build_adb_cmd(serial, "get-state"), capture_output=True, text=True, timeout=5)
             if res.returncode == 0 and res.stdout.strip() == "device":
                 status_info["connected"] = True
                 status_info["message"] = "Android device connected and authorized."
@@ -731,8 +785,9 @@ def health_check():
 
 @app.route('/api/files/push', methods=['POST'])
 def api_files_push():
+    serial = request.form.get('device') or None
     try:
-        check_adb_status()
+        check_adb_status(serial)
     except Exception as e:
         return jsonify({"status": "error", "message": str(e)}), 400
         
@@ -748,11 +803,13 @@ def api_files_push():
         ext = os.path.splitext(raw_filename)[1] or ".bin"
         filename = f"upload_{int(time.time())}{ext}"
         
-    tmp_path = os.path.join(tempfile.gettempdir(), filename)
+    # Prefix with a uuid so two near-simultaneous uploads with the same
+    # original filename can't race on the same temp path.
+    tmp_path = os.path.join(tempfile.gettempdir(), f"{uuid.uuid4().hex}_{filename}")
     file.save(tmp_path)
     
     try:
-        subprocess.run([adb_path, "push", tmp_path, f"/sdcard/Download/{filename}"], check=True, capture_output=True)
+        subprocess.run(build_adb_cmd(serial, "push", tmp_path, f"/sdcard/Download/{filename}"), check=True, capture_output=True)
         return jsonify({"status": "success", "message": f"Pushed {filename} to /sdcard/Download/"})
     except subprocess.CalledProcessError as e:
         return jsonify({"status": "error", "message": f"Push failed: {e.stderr.decode('utf-8', errors='replace')}"}), 500
@@ -767,18 +824,26 @@ def api_files_push():
 
 @app.route('/api/files/list', methods=['POST'])
 def api_files_list():
+    data = request.get_json(silent=True) or {}
+    serial = data.get('device') or None
     try:
-        check_adb_status()
+        check_adb_status(serial)
     except Exception as e:
         return jsonify({"status": "error", "message": str(e)}), 400
         
-    data = request.json or {}
     path = data.get('path', '/sdcard/Download/')
     # Sanitize path to prevent shell injection while allowing spaces
     if not _SAFE_PATH_RE.match(path):
         return jsonify({"status": "error", "message": "Invalid path characters"}), 400
     try:
-        result = subprocess.run([adb_path, "shell", "ls", "-1p", path], check=True, capture_output=True, text=True)
+        # `adb shell` joins its argv with plain spaces before handing the result
+        # to the device's shell, so a bare path containing a space (e.g. the
+        # default "WhatsApp Images" folder) would otherwise get split into
+        # multiple arguments on the remote end and break the listing.
+        # _SAFE_PATH_RE above already forbids quote characters, so it's safe
+        # to wrap the path in single quotes ourselves as one remote command.
+        remote_cmd = f"ls -1p '{path}'"
+        result = subprocess.run(build_adb_cmd(serial, "shell", remote_cmd), check=True, capture_output=True, text=True)
         files = result.stdout.strip().split('\n')
         files = [f.strip() for f in files if f.strip() and not f.startswith('ls:')]
         
@@ -796,8 +861,9 @@ def api_files_list():
 
 @app.route('/api/files/pull', methods=['GET'])
 def api_files_pull():
+    serial = request.args.get('device') or None
     try:
-        check_adb_status()
+        check_adb_status(serial)
     except Exception as e:
         abort(400, str(e))
         
@@ -810,10 +876,12 @@ def api_files_pull():
     filename = path.split('/')[-1]
     if not filename:
         abort(400, "Invalid file path")
-    tmp_path = os.path.join(tempfile.gettempdir(), filename)
+    # Prefix with a uuid so two near-simultaneous pulls of same-named files
+    # from different folders can't collide on the same temp path.
+    tmp_path = os.path.join(tempfile.gettempdir(), f"{uuid.uuid4().hex}_{filename}")
     
     try:
-        subprocess.run([adb_path, "pull", path, tmp_path], check=True, capture_output=True)
+        subprocess.run(build_adb_cmd(serial, "pull", path, tmp_path), check=True, capture_output=True)
         @after_this_request
         def remove_file(response):
             try:

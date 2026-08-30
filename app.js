@@ -46,6 +46,11 @@ document.addEventListener('DOMContentLoaded', () => {
     let currentOS    = 'android';
     let searchTerm   = '';
     let scrollTimer  = null;
+    let currentDevice = '';
+
+    const deviceSelectGroup = $('device-select-group');
+    const deviceSelect      = $('device-select');
+    const btnRefreshDevices = $('btn-refresh-devices');
 
     // ── Utility: escape HTML to prevent XSS ─────────
     function escapeHtml(str) {
@@ -142,6 +147,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 if (btnRecordStop) btnRecordStop.classList.add('hidden');
                 if (btnCrash) btnCrash.classList.add('hidden');
                 if (advancedBadge) advancedBadge.textContent = 'iOS: screenshot only';
+                if (deviceSelectGroup) deviceSelectGroup.classList.add('hidden');
             } else {
                 if (appSubtitle) appSubtitle.textContent = 'Android Log Mode';
                 if (prereqContent) prereqContent.innerHTML = '<strong>Requirement:</strong> ADB is bundled — no install needed. For iOS, run: <code class="inline-code">sudo apt-get install libimobiledevice-utils</code>';
@@ -157,10 +163,64 @@ document.addEventListener('DOMContentLoaded', () => {
                 if (btnRecordStart) btnRecordStart.classList.remove('hidden');
                 if (btnCrash) btnCrash.classList.remove('hidden');
                 if (advancedBadge) advancedBadge.textContent = 'Android Only';
+                if (deviceSelectGroup) deviceSelectGroup.classList.remove('hidden');
             }
         });
     });
 
+    // ── Device picker (multi-device support) ─────────
+    // Without this, every adb call implicitly targets "the" device and fails
+    // with "more than one device/emulator" as soon as a tester has two
+    // devices or an emulator connected at once.
+    async function refreshDevices() {
+        if (!deviceSelect) return;
+        try {
+            const res = await fetch('/api/devices');
+            const data = await res.json();
+            const devices = (data.status === 'success' && Array.isArray(data.devices)) ? data.devices : [];
+
+            const previous = currentDevice;
+            deviceSelect.innerHTML = '';
+
+            if (devices.length === 0) {
+                const opt = document.createElement('option');
+                opt.value = '';
+                opt.textContent = 'No devices detected';
+                deviceSelect.appendChild(opt);
+                deviceSelect.disabled = true;
+                currentDevice = '';
+                return;
+            }
+
+            deviceSelect.disabled = false;
+            devices.forEach(d => {
+                const opt = document.createElement('option');
+                opt.value = d.serial;
+                opt.textContent = d.model ? `${d.model} (${d.serial})` : d.serial;
+                deviceSelect.appendChild(opt);
+            });
+
+            // Keep the previous selection if it's still connected, otherwise
+            // default to the first device in the list.
+            if (previous && devices.some(d => d.serial === previous)) {
+                deviceSelect.value = previous;
+                currentDevice = previous;
+            } else {
+                deviceSelect.value = devices[0].serial;
+                currentDevice = devices[0].serial;
+            }
+        } catch (e) {
+            // Leave whatever was last shown — a stale list beats wiping the UI on a transient error
+        }
+    }
+
+    if (deviceSelect) {
+        deviceSelect.addEventListener('change', () => { currentDevice = deviceSelect.value; });
+    }
+    if (btnRefreshDevices) {
+        btnRefreshDevices.addEventListener('click', refreshDevices);
+    }
+    refreshDevices();
 
     // ── Terminal helpers ─────────────────────────────
     function updateLineCount() {
@@ -342,7 +402,7 @@ echo "Saved to ${filename}"
         logToTerminal('> adb logcat -c', 'sys');
 
         try {
-            const res  = await fetch('/api/clear', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ os: currentOS }) });
+            const res  = await fetch('/api/clear', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ os: currentOS, device: currentDevice }) });
             const data = await res.json();
 
             if (data.status === 'success') {
@@ -387,7 +447,7 @@ echo "Saved to ${filename}"
             const res  = await fetch('/api/start', { 
                 method: 'POST', 
                 headers: {'Content-Type':'application/json'}, 
-                body: JSON.stringify({ filename, os: currentOS, app_filter: appFilter }) 
+                body: JSON.stringify({ filename, os: currentOS, app_filter: appFilter, device: currentDevice }) 
             });
             const data = await res.json();
 
@@ -498,7 +558,7 @@ echo "Saved to ${filename}"
         logToTerminal(`> ${currentOS === 'ios' ? 'idevicescreenshot' : 'adb exec-out screencap -p'} screenshot.png`, 'sys');
         try {
             const filename = getCleanFilename();
-            const res  = await fetch('/api/screenshot', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ filename, os: currentOS }) });
+            const res  = await fetch('/api/screenshot', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ filename, os: currentOS, device: currentDevice }) });
             const data = await res.json();
             if (data.status === 'success') {
                 logToTerminal(data.message, 'success');
@@ -542,7 +602,7 @@ echo "Saved to ${filename}"
         logToTerminal('> adb shell screenrecord /sdcard/bug_record.mp4', 'sys');
         try {
             const filename = getCleanFilename();
-            const res  = await fetch('/api/record/start', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ filename, os: currentOS }) });
+            const res  = await fetch('/api/record/start', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ filename, os: currentOS, device: currentDevice }) });
             const data = await res.json();
             if (data.status === 'success') {
                 logToTerminal('Screen recording started on device.', 'sys');
@@ -572,7 +632,7 @@ echo "Saved to ${filename}"
         logToTerminal('Stopping screen record and pulling video...', 'sys');
         try {
             const filename = getCleanFilename();
-            const res  = await fetch('/api/record/stop', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ filename, os: currentOS }) });
+            const res  = await fetch('/api/record/stop', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ filename, os: currentOS, device: currentDevice }) });
             const data = await res.json();
             if (data.status === 'success') {
                 logToTerminal(data.message, 'success');
@@ -598,7 +658,7 @@ echo "Saved to ${filename}"
             btnHealthCheck.disabled = true;
             logToTerminal('Running System Health Check...', 'sys');
             try {
-                const res = await fetch(`/api/health?os=${currentOS}`);
+                const res = await fetch(`/api/health?os=${currentOS}&device=${encodeURIComponent(currentDevice)}`);
                 const data = await res.json();
                 if (data.connected) {
                     logToTerminal(`Health Check Pass: ${data.message}`, 'success');
@@ -622,7 +682,7 @@ echo "Saved to ${filename}"
         logToTerminal('> adb logcat -b crash -d', 'sys');
         try {
             const filename = getCleanFilename();
-            const res  = await fetch('/api/crash', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ filename, os: currentOS }) });
+            const res  = await fetch('/api/crash', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ filename, os: currentOS, device: currentDevice }) });
             const data = await res.json();
             if (data.status === 'success') {
                 logToTerminal(data.message, 'success');
@@ -786,7 +846,7 @@ echo "Saved to ${filename}"
                     const res = await fetch('/api/wireless/tcpip', { 
                         method: 'POST',
                         headers: {'Content-Type': 'application/json'},
-                        body: JSON.stringify({})
+                        body: JSON.stringify({ device: currentDevice })
                     });
                     const data = await res.json();
                     if (data.status === 'success') {
@@ -888,6 +948,7 @@ echo "Saved to ${filename}"
         
         const formData = new FormData();
         formData.append('file', file);
+        formData.append('device', currentDevice);
         
         logToTerminal(`Uploading ${file.name} to device...`, 'sys');
         fileDropZone.querySelector('p').textContent = `Uploading ${file.name}...`;
@@ -958,7 +1019,7 @@ echo "Saved to ${filename}"
             const res = await fetch('/api/files/list', {
                 method: 'POST',
                 headers: {'Content-Type': 'application/json'},
-                body: JSON.stringify({ path })
+                body: JSON.stringify({ path, device: currentDevice })
             });
             const data = await res.json();
             
@@ -1011,7 +1072,7 @@ echo "Saved to ${filename}"
                     // Download file
                     logToTerminal(`Pulling ${newPath}...`, 'sys');
                     showToast(`Pulling ${f.name}...`, 'info');
-                    window.location.href = `/api/files/pull?path=${encodeURIComponent(newPath)}`;
+                    window.location.href = `/api/files/pull?path=${encodeURIComponent(newPath)}&device=${encodeURIComponent(currentDevice)}`;
                 }
             });
             fileListContainer.appendChild(div);
@@ -1027,8 +1088,22 @@ echo "Saved to ${filename}"
     // Immediate ping on load
     sendHeartbeat();
 
-    // Ping every 2.5 seconds to keep server alive while tab is open
+    // Ping every 2.5 seconds to keep server alive while tab is open.
+    // Note: this alone isn't reliable proof-of-life for a backgrounded tab —
+    // browsers throttle repeating timers when hidden (Chrome can drop this to
+    // ~once/minute after ~5 minutes hidden). The server tolerates that with a
+    // generous DISCONNECT_TIMEOUT_SECONDS; a real tab close is instead reported
+    // immediately below via pagehide, independent of this interval.
     setInterval(sendHeartbeat, 2500);
+
+    // visibilitychange is an event, not a timer, so it isn't subject to the
+    // background throttling above — fire an immediate heartbeat the moment
+    // the tab becomes visible again after being backgrounded.
+    document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') {
+            sendHeartbeat();
+        }
+    });
 
     // Notify server when tab is closing
     window.addEventListener('pagehide', () => {

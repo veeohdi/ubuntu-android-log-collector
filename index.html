@@ -74,6 +74,17 @@
                     </div>
                     <p class="help-text">Filters logs to only show entries matching this package name.</p>
                 </div>
+
+                <div class="form-group" id="device-select-group">
+                    <label for="device-select">Target Device</label>
+                    <div class="input-wrapper">
+                        <select id="device-select" aria-label="Select target Android device"></select>
+                        <button class="btn btn-outline" id="btn-refresh-devices" type="button" style="width:auto; padding: 0 16px; border-radius: 0 var(--radius-md) var(--radius-md) 0; border-left: none;" aria-label="Refresh device list">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>
+                        </button>
+                    </div>
+                    <p class="help-text">Only matters if more than one device or emulator is connected at once.</p>
+                </div>
             </div>
         </section>
 
