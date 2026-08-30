@@ -33,7 +33,7 @@ def check_dependencies():
             # Windows: use pip
             try:
                 subprocess.run([sys.executable, "-m", "pip", "install", "flask"], check=True)
-                print("\n[✓] Dependencies installed successfully! Restarting server...\n")
+                print("\n[+] Dependencies installed successfully! Restarting server...\n")
                 os.execv(sys.executable, ['python'] + sys.argv)
             except Exception as e:
                 print(f"\n[!] Error during installation: {e}")
@@ -42,7 +42,7 @@ def check_dependencies():
             # macOS: use pip3 with break-system-packages support
             try:
                 subprocess.run([sys.executable, "-m", "pip", "install", "flask", "--break-system-packages"], check=True)
-                print("\n[✓] Dependencies installed successfully! Restarting server...\n")
+                print("\n[+] Dependencies installed successfully! Restarting server...\n")
                 os.execv(sys.executable, ['python3'] + sys.argv)
             except Exception as e:
                 print(f"\n[!] Error during installation: {e}")
@@ -53,7 +53,7 @@ def check_dependencies():
             # openSUSE, etc., and matches what we already do on macOS.
             try:
                 subprocess.run([sys.executable, "-m", "pip", "install", "flask", "--break-system-packages"], check=True)
-                print("\n[✓] Dependencies installed successfully! Restarting server...\n")
+                print("\n[+] Dependencies installed successfully! Restarting server...\n")
                 os.execv(sys.executable, ['python3'] + sys.argv)
             except Exception as e:
                 print(f"\n[!] Error during installation: {e}")
@@ -897,7 +897,7 @@ def api_files_pull():
 
 if __name__ == '__main__':
     print("=====================================================")
-    print("📱 OmniLog Web Server")
+    print("OmniLog Web Server")
     print("=====================================================")
     print(f"  ADB path: {adb_path}")
     print("  Starting server on http://127.0.0.1:8085")

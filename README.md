@@ -9,7 +9,7 @@ A local web interface for capturing live logs from Android and iOS devices. Supp
 
 ---
 
-## 🚀 Installation & Usage
+## Installation & Usage
 
 This application is designed to be completely self-configuring. You only need to run the installer script for your operating system **once**. After that, you can simply use the shortcut that gets created!
 
@@ -41,11 +41,11 @@ This application is designed to be completely self-configuring. You only need to
 
 ---
 
-## 🛠️ Advanced Tools (Android Only)
+## Advanced Tools (Android Only)
 - **Screenshot**: Captures the current device screen and saves it to the `collected_data` folder.
 - **Screen Record**: Records a video of the device screen until you click "Stop Recording".
 - **Crash Dump**: Extracts the most recent fatal crash logs.
 - **Wireless Connect**: Connect to an Android device over your local Wi-Fi network instead of USB.
 
-## 📁 Data Storage
+## Data Storage
 All logs, screenshots, and videos are saved directly into the `collected_data` directory within this folder.
