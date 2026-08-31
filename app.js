@@ -1079,6 +1079,119 @@ echo "Saved to ${filename}"
         });
     }
 
+    // ── Advanced: Memory Monitor (dumpsys meminfo) ───
+    const btnMeminfo = $('btn-meminfo');
+    const modalMeminfo = $('meminfo-modal');
+    const btnMeminfoClose = $('btn-meminfo-close');
+    const inputMeminfoPackage = $('meminfo-package');
+    const btnMeminfoSnapshot = $('btn-meminfo-snapshot');
+    const btnMeminfoPollToggle = $('btn-meminfo-poll-toggle');
+    const btnMeminfoClear = $('btn-meminfo-clear');
+    const meminfoOutput = $('meminfo-output');
+    const meminfoStatusText = $('meminfo-status-text');
+
+    let meminfoPollInterval = null;
+
+    if (btnMeminfo && modalMeminfo) {
+        btnMeminfo.addEventListener('click', () => {
+            if (currentOS === 'ios') {
+                showToast('Memory Monitor is only supported for Android devices.', 'warn');
+                return;
+            }
+            // Prefill with target app filter if specified
+            const appFilterEl = $('app-filter');
+            if (appFilterEl && appFilterEl.value.trim() && !inputMeminfoPackage.value.trim()) {
+                inputMeminfoPackage.value = appFilterEl.value.trim();
+            }
+            modalMeminfo.classList.remove('hidden');
+            inputMeminfoPackage.focus();
+        });
+
+        const closeMeminfoModal = () => {
+            modalMeminfo.classList.add('hidden');
+            stopMeminfoPolling();
+        };
+
+        if (btnMeminfoClose) btnMeminfoClose.addEventListener('click', closeMeminfoModal);
+
+        async function fetchMeminfo(saveToFile = true) {
+            const pkg = inputMeminfoPackage.value.trim();
+            const filename = getCleanFilename();
+            const cmdText = pkg ? `> adb shell dumpsys meminfo ${pkg}` : `> adb shell dumpsys meminfo`;
+            
+            meminfoStatusText.textContent = `Fetching meminfo${pkg ? ` for ${pkg}` : ''}...`;
+
+            try {
+                const res = await fetch('/api/meminfo', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        package: pkg,
+                        filename: filename,
+                        device: currentDevice,
+                        os: currentOS,
+                        save: saveToFile
+                    })
+                });
+                const data = await res.json();
+
+                if (data.status === 'success') {
+                    const timeStr = new Date().toLocaleTimeString();
+                    meminfoOutput.textContent = `=== [${timeStr}] meminfo (${data.package}) ===\n\n${data.meminfo}`;
+                    meminfoStatusText.textContent = `[${timeStr}] ${data.message}`;
+                    logToTerminal(`${cmdText} -> ${data.message}`, 'success');
+                    if (saveToFile) {
+                        showToast(`Meminfo snapshot saved!`, 'success');
+                    }
+                } else {
+                    meminfoStatusText.textContent = `Error: ${data.message}`;
+                    meminfoOutput.textContent = `[Error] ${data.message}`;
+                    logToTerminal(`Meminfo Error: ${data.message}`, 'error');
+                    showToast(`Meminfo failed: ${data.message}`, 'error');
+                }
+            } catch (e) {
+                meminfoStatusText.textContent = `Server error: ${e.message}`;
+                meminfoOutput.textContent = `[Server Error] ${e.message}`;
+                logToTerminal(`Meminfo Error: ${e.message}`, 'error');
+                showToast('Server error running meminfo.', 'error');
+            }
+        }
+
+        btnMeminfoSnapshot.addEventListener('click', () => {
+            fetchMeminfo(true);
+        });
+
+        function stopMeminfoPolling() {
+            if (meminfoPollInterval) {
+                clearInterval(meminfoPollInterval);
+                meminfoPollInterval = null;
+            }
+            btnMeminfoPollToggle.textContent = 'Start Polling (5s)';
+            btnMeminfoPollToggle.classList.remove('btn-primary');
+            btnMeminfoPollToggle.classList.add('btn-outline');
+        }
+
+        btnMeminfoPollToggle.addEventListener('click', () => {
+            if (meminfoPollInterval) {
+                stopMeminfoPolling();
+                meminfoStatusText.textContent = 'Live polling stopped.';
+            } else {
+                fetchMeminfo(false); // Immediate first fetch
+                meminfoPollInterval = setInterval(() => {
+                    fetchMeminfo(false);
+                }, 5000);
+                btnMeminfoPollToggle.textContent = 'Stop Polling';
+                btnMeminfoPollToggle.classList.remove('btn-outline');
+                btnMeminfoPollToggle.classList.add('btn-primary');
+                meminfoStatusText.textContent = 'Live polling active (every 5s)...';
+            }
+        });
+
+        btnMeminfoClear.addEventListener('click', () => {
+            meminfoOutput.textContent = 'Output cleared.';
+            meminfoStatusText.textContent = 'Ready.';
+        });
+    }
 
     // ── Heartbeat & Auto-Shutdown on Window Close ────
     function sendHeartbeat() {

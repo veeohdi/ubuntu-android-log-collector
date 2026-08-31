@@ -749,6 +749,59 @@ def extract_crash():
     except Exception as e:
         return jsonify({"status": "error", "message": str(e)}), 500
 
+@app.route('/api/meminfo', methods=['POST'])
+def get_meminfo():
+    data = request.get_json(silent=True) or {}
+    target_os = data.get('os', 'android')
+    if target_os == 'ios':
+        return jsonify({"status": "error", "message": "Memory dumpsys not supported on iOS"}), 400
+        
+    serial = data.get('device') or None
+    pkg = (data.get('package') or '').strip()
+    session_name = data.get('filename', 'bug_log')
+    save_to_file = data.get('save', True)
+    
+    # Safe package name validation (letters, numbers, dots, underscores)
+    if pkg and not re.match(r'^[a-zA-Z0-9_\.]+$', pkg):
+        return jsonify({"status": "error", "message": "Invalid package name."}), 400
+
+    adb_args = ["shell", "dumpsys", "meminfo"]
+    if pkg:
+        adb_args.append(pkg)
+        prefix = f"[meminfo_{pkg}]"
+    else:
+        prefix = "[meminfo_system]"
+
+    try:
+        res = subprocess.run(build_adb_cmd(serial, *adb_args), capture_output=True, text=True, timeout=15)
+        if res.returncode == 0:
+            output = res.stdout
+            if not output.strip():
+                return jsonify({"status": "error", "message": "Empty meminfo output received from device."}), 404
+                
+            saved_msg = ""
+            if save_to_file:
+                try:
+                    filepath = get_session_path(session_name, prefix, ".txt")
+                    with open(filepath, 'w', encoding='utf-8', errors='replace') as f:
+                        f.write(output)
+                    saved_msg = f"Saved {os.path.basename(filepath)} to collected_data/{session_name}/"
+                except Exception:
+                    pass
+                    
+            return jsonify({
+                "status": "success",
+                "package": pkg or "system",
+                "meminfo": output,
+                "message": saved_msg or "Meminfo retrieved successfully."
+            })
+        else:
+            return jsonify({"status": "error", "message": res.stderr.strip() or "ADB error running meminfo"}), 400
+    except subprocess.TimeoutExpired:
+        return jsonify({"status": "error", "message": "ADB dumpsys meminfo timed out."}), 408
+    except Exception as e:
+        return jsonify({"status": "error", "message": str(e)}), 500
+
 @app.route('/api/health', methods=['GET'])
 def health_check():
     target_os = request.args.get('os', 'android')

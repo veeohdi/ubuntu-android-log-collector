@@ -187,6 +187,14 @@
                         <span class="tool-label">Stop Recording</span>
                         <span class="tool-desc" id="record-timer-desc">Save video to collected_data</span>
                     </button>
+                    <button class="tool-card glass" id="btn-meminfo" aria-label="Inspect memory usage (dumpsys meminfo)">
+                        <div class="glass-bg"></div>
+                        <div class="tool-icon">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="2" width="20" height="8" rx="2" ry="2"/><rect x="2" y="14" width="20" height="8" rx="2" ry="2"/><line x1="6" y1="6" x2="6.01" y2="6"/><line x1="6" y1="18" x2="6.01" y2="18"/></svg>
+                        </div>
+                        <div class="tool-label">Memory Monitor</div>
+                        <div class="tool-desc">Dumpsys meminfo</div>
+                    </button>
                     <button class="tool-card glass" id="btn-crash" aria-label="Save last crash log">
                         <div class="glass-bg"></div>
                         <div class="tool-icon">
@@ -369,6 +377,33 @@
             </div>
         </div>
     </div>
+
+    <!-- Memory Monitor Modal -->
+    <div id="meminfo-modal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="meminfo-title">
+        <div class="modal-content glass" style="max-width: 720px;">
+            <div class="glass-bg"></div>
+            <div class="modal-header">
+                <h3 id="meminfo-title">Android Memory Monitor (dumpsys meminfo)</h3>
+                <button class="btn-close" id="btn-meminfo-close" aria-label="Close modal">&times;</button>
+            </div>
+            <div class="modal-body">
+                <p class="help-text" style="margin-bottom: 0.75rem;">
+                    Capture instantaneous or periodic memory usage (RAM, Native Heap, Dalvik Heap, PSS) for a specific app or the entire system.
+                </p>
+                <div style="display: flex; gap: 10px; margin-bottom: 0.75rem;">
+                    <input type="text" id="meminfo-package" placeholder="Package name (e.g. com.google.android.youtube.tv)" style="flex: 1; padding: 0.65rem 0.85rem; border-radius: 6px; background: rgba(0,0,0,0.25); border: 1px solid var(--border-default); color: var(--text-primary); font-family: monospace; font-size: 0.85rem;">
+                    <button class="btn btn-primary" id="btn-meminfo-snapshot">Snapshot Now</button>
+                    <button class="btn btn-outline" id="btn-meminfo-poll-toggle">Start Polling (5s)</button>
+                </div>
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.5rem;">
+                    <span style="font-size: 0.75rem; color: var(--text-muted);" id="meminfo-status-text">Ready. Snapshots automatically save to collected_data.</span>
+                    <button class="btn btn-outline" id="btn-meminfo-clear" style="padding: 0.2rem 0.5rem; font-size: 0.75rem;">Clear View</button>
+                </div>
+                <pre id="meminfo-output" style="background: rgba(0,0,0,0.4); border: 1px solid var(--border-default); border-radius: 6px; padding: 0.75rem; max-height: 320px; overflow-y: auto; font-family: monospace; font-size: 0.78rem; color: #cbd5e1; white-space: pre-wrap; word-break: break-all; margin: 0;">Click "Snapshot Now" to inspect memory info.</pre>
+            </div>
+        </div>
+    </div>
+
     <script src="app.js"></script>
 </body>
 </html>
