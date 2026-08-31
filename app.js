@@ -1133,7 +1133,20 @@ echo "Saved to ${filename}"
                         save: saveToFile
                     })
                 });
-                const data = await res.json();
+
+                let data = null;
+                const contentType = res.headers.get('content-type') || '';
+                if (contentType.includes('application/json')) {
+                    data = await res.json();
+                } else {
+                    const rawText = await res.text();
+                    data = {
+                        status: 'error',
+                        message: res.status === 404
+                            ? 'The server does not have the new /api/meminfo endpoint active. Please restart the OmniLog server.'
+                            : `Server returned HTTP ${res.status}: ${rawText.slice(0, 100)}`
+                    };
+                }
 
                 if (data.status === 'success') {
                     const timeStr = new Date().toLocaleTimeString();
